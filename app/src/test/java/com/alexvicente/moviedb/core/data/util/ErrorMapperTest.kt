@@ -3,6 +3,7 @@ package com.alexvicente.moviedb.core.data.util
 import com.alexvicente.moviedb.core.util.Constants
 import com.apollographql.apollo.exception.ApolloHttpException
 import com.apollographql.apollo.exception.ApolloNetworkException
+import com.apollographql.apollo.exception.DefaultApolloException
 import com.google.common.truth.Truth.assertThat
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
@@ -90,6 +91,12 @@ class ErrorMapperTest {
         assertThat(ErrorMapper.map(apolloHttp(400))).isEqualTo(AppError.Server(400, Constants.ERROR_UNKNOWN))
     }
 
+    // Cierra la rama superior del rango 500..599 de Apollo (el de Retrofit ya la prueba con 600).
+    @Test
+    fun whenApolloCodeIs600_mapsToServerWithUnknownMessage() {
+        assertThat(ErrorMapper.map(apolloHttp(600))).isEqualTo(AppError.Server(600, Constants.ERROR_UNKNOWN))
+    }
+
     // -- Red y GraphQL -----------------------------------------------------------------
 
     @Test
@@ -131,5 +138,11 @@ class ErrorMapperTest {
     fun whenCancellationException_mapperTreatsItAsUnknown() {
         assertThat(ErrorMapper.map(CancellationException("cancelled")))
             .isEqualTo(AppError.Unknown(Constants.ERROR_UNKNOWN))
+    }
+
+    @Test
+    fun whenOtherApolloException_mapsToGraphQLWithUnknownMessage() {
+        assertThat(ErrorMapper.map(DefaultApolloException("boom")))
+            .isEqualTo(AppError.GraphQL(Constants.ERROR_UNKNOWN))
     }
 }
