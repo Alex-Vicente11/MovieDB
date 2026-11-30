@@ -22,7 +22,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (441 el 28-nov-2026)
+# Conteo de tests unitarios (449 el 29-nov-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -85,6 +85,9 @@ librerías presentes en ambos classpaths.
 - **Código que el test no puede llamar:** si el método es `protected` o la clase es final (`ReleaseTree.isLoggable`),
   se prueba por la API pública (aquí, `Timber.w` y `Timber.e`). Las llamadas estáticas externas se simulan con
   `mockkStatic` y se liberan con `unmockkStatic` en `@After`.
+- **Simular el fallo por la vía real:** con Apollo 4 los errores llegan en `ApolloResponse.exception` y no lanzados
+  desde `execute()`. Un test que solo hace que `execute()` lance pasa aunque se borre el manejo de
+  `response.exception`: se prueban las dos vías.
 - **Clases del SDK de Android en JVM:** las de `android.jar` (por ejemplo, `SQLiteException`) lanzan `Stub!` en un
   test JVM plano. Ese test usa Robolectric con la misma `@Config` que los de Compose.
 
@@ -139,10 +142,10 @@ Línea base (22-nov-2026, rama `test/pyramid-foundation`, solo unit tests de `de
 DI/GraphQL/debug): **53 % de instrucciones** (10.884 de 23.619 sin cubrir) y **40 % de ramas** (1.194 de 1.990
 sin cubrir).
 
-Última medición (28-nov-2026, rama `test/pyramid-unit-logic`, 441 tests): **59 % de instrucciones** (9.537 de
-23.625 sin cubrir) y **45 % de ramas** (1.088 de 1.990 sin cubrir). Son 1.353 instrucciones y 106 ramas más
+Última medición (29-nov-2026, rama `test/pyramid-unit-logic`, 449 tests): **59 % de instrucciones** (9.510 de
+23.625 sin cubrir) y **45 % de ramas** (1.082 de 1.990 sin cubrir). Son 1.380 instrucciones y 112 ramas más
 cubiertas que en la línea base. El denominador creció 6 instrucciones por el código de producción nuevo
-(`getFormattedPopularity()` y los `Locale.US`). JaCoCo trunca los porcentajes: 14.088 / 23.625 = 59,6 % se
+(`getFormattedPopularity()` y los `Locale.US`). JaCoCo trunca los porcentajes: 14.115 / 23.625 = 59,7 % se
 muestra como 59 %.
 
 Esta medición excluye Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
@@ -168,7 +171,7 @@ Cómo leer el reporte:
   `data.paging` 98 % y `domain.usecase` 100 %.
 - **Capas de lógica pura:** `core.domain.model`, `core.data.local.mapper`, `movie_details.domain.model` y
   `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 95 % y
-  80 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 84 % y 90 %. `core.util` queda en 40 %: lo que falta
+  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
   son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Restos que no son huecos** (revisados clase por clase en el reporte):
   - `SafeApiCall.kt` sale al 0 % porque la función es `inline`: el compilador copia su cuerpo en quien la llama y
@@ -200,9 +203,11 @@ Cómo leer el reporte:
   `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
   vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
   ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión".
-- **Lógica pura sin cubrir** (vista en el reporte): la rama `is ApolloException` de `ErrorMapper` (falta una
-  subclase concreta con un constructor conocido), el rango `500..599` de Apollo con un código mayor que 599 (el de
-  Retrofit sí lo prueba), `toUserMessage()` para `RateLimited` y `Database`, el `overview` en blanco del mapper
-  REST (el de Apollo ya está fijado), `posterPath` nulo en `MovieDetailsDto` y `TvSeriesMapper` (76 % de ramas).
+- **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
+- **`PopularMoviesRepositoryImpl` y Apollo:** Apollo 4 entrega los errores de red y HTTP en `response.exception`, y
+  esa vía ya está probada (tres tests; si se borra `response.exception?.let { throw it }` fallan los tres). El
+  paquete queda en 97 % y 77 % de ramas. Siguen sin probarse una respuesta con errores y datos a la vez, y una
+  respuesta sin datos ni errores, que se trataría como lista vacía: se emitiría `Success` vacío y se llamaría a
+  `replacePopularMovies` con una lista vacía.
 - **Fuera de esta capa:** repositorios, use cases y ViewModels de genres, videos, movie_details y favorites
   (lógica con estado), y `AuthInterceptor` y `NetworkModule` (integración).
