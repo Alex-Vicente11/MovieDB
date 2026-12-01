@@ -7,7 +7,7 @@ Los comandos están escritos para PowerShell (Windows); en Linux/macOS usa `./gr
 
 | Nivel | Carpeta | Herramientas | Qué cubre |
 |---|---|---|---|
-| Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación |
+| Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación, lógica de modelos de dominio y mappers (formatos, fechas, conversiones DTO ↔ entidad ↔ dominio), `ErrorMapper`, `safeApiCall` y `ReleaseTree` |
 | UI Compose | `src/test` (Robolectric) | `createAndroidComposeRule<ComponentActivity>()` | Pantallas y componentes de la feature Series: estados, callbacks, estado expandible, restauración de estado, tamaños y font scale |
 | Contrato de navegación | `src/test` (Robolectric) | Safe Args | Las claves `ARG_*` de los ViewModels coinciden con los `android:name` de `nav_graph.xml` |
 | Instrumentados | `src/androidTest` | Espresso, Hilt (`@HiltAndroidTest`, `@BindValue`), `createEmptyComposeRule()` | Fragments XML, navegación con `MainActivity` real y recorrido E2E de Series |
@@ -21,6 +21,9 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 ```powershell
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
+
+# Conteo de tests unitarios (449 el 29-nov-2026)
+$t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
 .\gradlew testDebugUnitTest --tests "*TvEpisodeItemTest*"
@@ -69,10 +72,24 @@ librerías presentes en ambos classpaths.
 - **Nombres de fakes:** `Fake*` (en `src/test`) son los que cada test configura con `result`/`requested`;
   `Canned*` (en `testShared`, package `testutil.canned`) devuelven datos fijos y registran los argumentos
   recibidos. El package distingue unos de otros; no hace falta recordar la diferencia.
-- **Fábricas** (`MovieFactory`, `TvSeriesFactory`, `TvSeasonFactory`, `FavoriteFactory`): un parámetro con valor por defecto por campo,
+- **Fábricas** (`MovieFactory`, `MovieDetailsFactory`, `VideoFactory`, `TvSeriesFactory`, `TvSeasonFactory`, `FavoriteFactory`): un parámetro con valor por defecto por campo,
   ids únicos en las listas (las listas Compose usan `key = { it.id }`).
 - **Textos en los tests:** se leen de `R.string` con `composeRule.activity.getString(...)`, no se escriben literales.
 - **Estilo:** nombres `whenX_thenY` y comentarios Given/When/Then.
+- **Formatos con `Locale`:** el código de producción usa `String.format(Locale.US, ...)`, así que el separador
+  decimal es siempre `.`. Los tests fijan `Locale.setDefault(Locale.GERMANY)` (que usa coma) y lo restauran en
+  `@After`: es estado global de la JVM y, sin restaurarlo, deja el `Locale` cambiado a los demás tests.
+- **Caracterización:** un test que fija un comportamiento que puede ser un defecto (por ejemplo,
+  `Favorite.getPosterUrl()` sin póster devuelve `"N/A"`) lleva el comentario `// Caracterización:` y el caso se
+  anota en Pendiente. Cuando se decida cambiarlo, ese es el test que se actualiza.
+- **Código que el test no puede llamar:** si el método es `protected` o la clase es final (`ReleaseTree.isLoggable`),
+  se prueba por la API pública (aquí, `Timber.w` y `Timber.e`). Las llamadas estáticas externas se simulan con
+  `mockkStatic` y se liberan con `unmockkStatic` en `@After`.
+- **Simular el fallo por la vía real:** con Apollo 4 los errores llegan en `ApolloResponse.exception` y no lanzados
+  desde `execute()`. Un test que solo hace que `execute()` lance pasa aunque se borre el manejo de
+  `response.exception`: se prueban las dos vías.
+- **Clases del SDK de Android en JVM:** las de `android.jar` (por ejemplo, `SQLiteException`) lanzan `Stub!` en un
+  test JVM plano. Ese test usa Robolectric con la misma `@Config` que los de Compose.
 
 ## Tests de UI Compose
 
@@ -110,10 +127,26 @@ Un test que nunca se ha visto fallar no demuestra nada. Antes de dar por bueno u
 3. Comprueba que falla con el mensaje esperado.
 4. Revierte la mutación (`git diff app/src/main` debe quedar vacío antes de cada commit).
 
+Notas de la práctica:
+
+- Un mutante que no compila no cuenta como prueba: se sustituye por otro equivalente que sí compile.
+- Si el texto mutado aparece varias veces, el reemplazo cambia todas las apariciones. Antes de ejecutar, cuenta
+  cuántos tests deben fallar: si fallan menos, hay una aparición sin protección (así se descubrió que
+  `Video.toEntity` no tenía test de `cachedAt`).
+- Un mutante que sobrevive puede ser equivalente (no cambia nada observable). Se revisa y se descarta con una
+  nota; no se fuerza un test.
+
 ## Cobertura
 
-Línea base (22-nov-2026, solo unit tests de `debug`, sin código generado ni DI/GraphQL/debug):
-**53 % de instrucciones** (10.884 de 23.619 sin cubrir) y **40 % de ramas** (1.194 de 1.990 sin cubrir).
+Línea base (22-nov-2026, rama `test/pyramid-foundation`, solo unit tests de `debug`, sin código generado ni
+DI/GraphQL/debug): **53 % de instrucciones** (10.884 de 23.619 sin cubrir) y **40 % de ramas** (1.194 de 1.990
+sin cubrir).
+
+Última medición (29-nov-2026, rama `test/pyramid-unit-logic`, 449 tests): **59 % de instrucciones** (9.510 de
+23.625 sin cubrir) y **45 % de ramas** (1.082 de 1.990 sin cubrir). Son 1.380 instrucciones y 112 ramas más
+cubiertas que en la línea base. El denominador creció 6 instrucciones por el código de producción nuevo
+(`getFormattedPopularity()` y los `Locale.US`). JaCoCo trunca los porcentajes: 14.115 / 23.625 = 59,7 % se
+muestra como 59 %.
 
 Esta medición excluye Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no es comparable con mediciones anteriores** (el denominador es otro).
@@ -136,6 +169,21 @@ Cómo leer el reporte:
   cada clase, no el porcentaje del paquete.
 - **Capas de lógica de Series ya altas:** `tv_series.presentation` 96 %, `data.repository` 96 %,
   `data.paging` 98 % y `domain.usecase` 100 %.
+- **Capas de lógica pura:** `core.domain.model`, `core.data.local.mapper`, `movie_details.domain.model` y
+  `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 95 % y
+  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
+  son `loadUrl` y los helpers de `View`, que dependen de Android.
+- **Restos que no son huecos** (revisados clase por clase en el reporte):
+  - `SafeApiCall.kt` sale al 0 % porque la función es `inline`: el compilador copia su cuerpo en quien la llama y
+    el original nunca se ejecuta, aunque su comportamiento esté probado.
+  - Las ramas parciales de `AppError` y `Resource` están en los métodos que Kotlin genera para las `data class` y
+    en los argumentos por defecto.
+  - En `Video` queda sin cubrir la llave de cierre de `ThumbnailQuality` (un método generado del `enum`), y los
+    `when` sobre `String` salen con ramas parciales aunque los tests recorren los 5 tipos y el `else`.
+  - En `MovieMapper`, `x?.trim() ?: valor` siempre deja una rama sin cubrir, porque `trim()` nunca devuelve `null`.
+  - En `ErrorMapper`, `throwable.message ?: ERROR_UNKNOWN` no llega nunca a la alternativa: `GraphQLDataException`
+    exige un mensaje.
+  - En `ReleaseTree`, la guardia `if (!isLoggable(...)) return` de `log()` es redundante: Timber ya filtra antes.
 - **Si cambias las exclusiones,** borra `app\build\reports\jacoco` antes de regenerar: el reporte no limpia
   las carpetas de paquetes que dejaron de incluirse.
 
@@ -148,3 +196,18 @@ Cómo leer el reporte:
 - **BOM de Compose:** el catálogo declara `2025.04.01` (Compose 1.8.0), pero Gradle resuelve Compose 1.10.0
   en `androidTest`. Revisar quién arrastra esa versión al migrar Kotlin, AGP y el BOM.
 - **Tests de `Route` con Hilt** para las pantallas Compose de Series.
+- **Código muerto detectado:** `Converters.kt` (registrado con `@TypeConverters` en `AppDatabase`, pero ninguna
+  entidad lo usa y el código que genera Room no lo referencia) y `PopularMoviesQuery.Genre.toDomain()` en
+  `ApolloMovieMapper` (sin usos). Se borran en una rama de limpieza, porque tocan `src/main`.
+- **Decisiones sobre comportamientos fijados** (marcados con `// Caracterización:` en los tests):
+  `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
+  vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
+  ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión".
+- **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
+- **`PopularMoviesRepositoryImpl` y Apollo:** Apollo 4 entrega los errores de red y HTTP en `response.exception`, y
+  esa vía ya está probada (tres tests; si se borra `response.exception?.let { throw it }` fallan los tres). El
+  paquete queda en 97 % y 77 % de ramas. Siguen sin probarse una respuesta con errores y datos a la vez, y una
+  respuesta sin datos ni errores, que se trataría como lista vacía: se emitiría `Success` vacío y se llamaría a
+  `replacePopularMovies` con una lista vacía.
+- **Fuera de esta capa:** repositorios, use cases y ViewModels de genres, videos, movie_details y favorites
+  (lógica con estado), y `AuthInterceptor` y `NetworkModule` (integración).

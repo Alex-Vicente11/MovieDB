@@ -12,6 +12,7 @@ import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.ApolloResponse
 import com.apollographql.apollo.api.Error
 import com.apollographql.apollo.ApolloCall
+import com.apollographql.apollo.exception.ApolloException
 import com.apollographql.apollo.exception.ApolloHttpException
 import com.apollographql.apollo.exception.ApolloNetworkException
 import com.google.common.truth.Truth.assertThat
@@ -110,6 +111,15 @@ class PopularMoviesRepositoryImplTest {
             operation = query,
             requestUuid = UUID.randomUUID()
         ).errors(listOf(Error.Builder(message = message).build())).build()
+
+    // Apollo 4 entrega los errores de red y HTTP en response.exception en lugar de lanzarlos desde execute().
+    // === VERIFICAR: ApolloResponse.Builder.exception(...) existe en Apollo Kotlin 4.x; si tu versión
+    // difiere, el autocompletado tras "ApolloResponse.Builder(...)." muestra el métodoo equivalente.
+    private fun buildExceptionResponse(exception: ApolloException): ApolloResponse<PopularMoviesQuery.Data> =
+        ApolloResponse.Builder(
+            operation = query,
+            requestUuid = UUID.randomUUID()
+        ).exception(exception).build()
 
     private fun setupEmptyCache() {
         coEvery { mockDao.getPopularMovies() } returns flowOf(emptyList())
@@ -292,6 +302,54 @@ class PopularMoviesRepositoryImplTest {
             awaitError { message -> assertThat(message).isEqualTo("Error GraphQL desconocido") }
             awaitComplete()
         }
+    }
+
+    // Tests: errores que llegan en response.exception (la vía real de Apollo 4)
+
+    @Test
+    fun whenCacheEmptyAndResponseCarriesNetworkException_emitsLoadingThenConnectionError() = runTest {
+        setupEmptyCache()
+        coEvery { mockApolloCall.execute() } returns
+                buildExceptionResponse(ApolloNetworkException("No connection"))
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Sin conexión. Verifica tu internet.") }
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun whenCacheEmptyAndResponseCarries401_emitsLoadingThenAuthError() = runTest {
+        setupEmptyCache()
+        coEvery { mockApolloCall.execute() } returns buildExceptionResponse(
+            ApolloHttpException(statusCode = 401, headers = emptyList(), body = null, message = "Unauthorized")
+        )
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitError { message ->
+                assertThat(message).isEqualTo("Error de autenticación. Verifica el token")
+            }
+            awaitComplete()
+        }
+    }
+
+    // Sin la línea response.exception?.let { throw it }, una respuesta sin datos se trataría como lista vacía:
+    // se emitiría Success(vacío) y se vaciaría la caché de Room cada vez que no hay red.
+    @Test
+    fun whenCacheAvailableAndResponseCarriesException_keepsCacheAndDoesNotEmitError() = runTest {
+        setupExpiredCache(size = 3)
+        coEvery { mockApolloCall.execute() } returns
+                buildExceptionResponse(ApolloNetworkException("No connection"))
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies).hasSize(3) }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 0) { mockDao.replacePopularMovies(any()) }
     }
 
     // Tests: errores con caché disponible - comportamiento offline-first
