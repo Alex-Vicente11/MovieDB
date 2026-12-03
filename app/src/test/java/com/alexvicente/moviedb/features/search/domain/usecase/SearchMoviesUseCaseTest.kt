@@ -78,37 +78,33 @@ class SearchMoviesUseCaseTest {
         coVerify(exactly = 1) { mockRepository.searchMovies(validQuery) }
     }
 
-    // ── Caracterización: validación sobre la query sin recortar ───────────────
+    // ── Validación sobre la query recortada ───────────────────────────────────
 
-    // Caracterización: la validación mide query.length SIN recortar, pero la búsqueda usa
-    // query.trim(). " a" (2 caracteres) pasa la validación y llega al repositorio como "a"
-    // (1 carácter), por debajo de MIN_SEARCH_LENGTH. Es probable que sea un defecto: cuando
-    // se corrija, este caso debe emitir Error(ERROR_EMPTY_QUERY) y no llamar al repositorio.
+    // Se valida la query ya recortada: " a" mide 2 con el espacio, pero se buscaría "a",
+    // por debajo de MIN_SEARCH_LENGTH.
     @Test
-    fun whenQueryIsSingleCharWithLeadingSpace_reachesRepositoryAsTrimmedSingleChar() = runTest {
-        coEvery { mockRepository.searchMovies("a") } returns
-                flowOf(Resource.Success(listOf(MovieFactory.createMovie())))
-
+    fun whenQueryIsSingleCharWithLeadingSpace_emitsErrorAndSkipsRepository() = runTest {
         useCase(" a").test {
-            assertThat(awaitItem()).isInstanceOf(Resource.Success::class.java)
+            val item = awaitItem()
+            assertThat(item).isInstanceOf(Resource.Error::class.java)
+            assertThat((item as Resource.Error).message)
+                .isEqualTo(Constants.ERROR_EMPTY_QUERY)
             awaitComplete()
         }
-        coVerify(exactly = 1) { mockRepository.searchMovies("a") }
+        coVerify(exactly = 0) { mockRepository.searchMovies(any()) }
     }
 
-    // Caracterización: mismo caso con el espacio al final ("a " también mide 2).
     @Test
-    fun whenQueryIsSingleCharWithTrailingSpace_reachesRepositoryAsTrimmedSingleChar() = runTest {
-        coEvery { mockRepository.searchMovies("a") } returns
-                flowOf(Resource.Success(listOf(MovieFactory.createMovie())))
-
+    fun whenQueryIsSingleCharWithTrailingSpace_emitsErrorAndSkipsRepository() = runTest {
         useCase("a ").test {
-            assertThat(awaitItem()).isInstanceOf(Resource.Success::class.java)
+            val item = awaitItem()
+            assertThat(item).isInstanceOf(Resource.Error::class.java)
+            assertThat((item as Resource.Error).message)
+                .isEqualTo(Constants.ERROR_EMPTY_QUERY)
             awaitComplete()
         }
-        coVerify(exactly = 1) { mockRepository.searchMovies("a") }
+        coVerify(exactly = 0) { mockRepository.searchMovies(any()) }
     }
-
     // ── Tests de transformación del query ─────────────────────────────────────
 
     @Test
