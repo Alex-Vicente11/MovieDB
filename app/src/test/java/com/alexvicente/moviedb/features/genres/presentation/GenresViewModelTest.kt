@@ -1,5 +1,6 @@
 package com.alexvicente.moviedb.features.genres.presentation
 
+import app.cash.turbine.test
 import com.alexvicente.moviedb.core.data.util.Resource
 import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.genres.domain.usecase.GetGenresUseCase
@@ -151,5 +152,69 @@ class GenresViewModelTest {
 
         // Then
         assertThat(viewModel.currentGenreId).isEqualTo(35)
+    }
+
+    // ── Reintento ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun whenRetryAfterError_emitsLoadingThenSuccessAndSelectsFirstGenre() = runTest {
+        // Given - la primera carga falla
+        fakeGenresRepository.result = Resource.Error(Constants.ERROR_NETWORK)
+        createViewModel()
+        advanceUntilIdle()
+
+        viewModel.genresState.test {
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Error(Constants.ERROR_NETWORK))
+
+            // When - vuelve la conexión y el usuario reintenta
+            fakeGenresRepository.result = Resource.Success(genres)
+            viewModel.retry()
+            advanceUntilIdle()
+
+            // Then
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Loading)
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Success(genres))
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(viewModel.currentGenreId).isEqualTo(28)
+        assertThat(fakeGenresRepository.callCount).isEqualTo(2)
+    }
+
+    @Test
+    fun whenRetryFailsAgain_returnsToErrorAfterLoading() = runTest {
+        // Given
+        fakeGenresRepository.result = Resource.Error(Constants.ERROR_NETWORK)
+        createViewModel()
+        advanceUntilIdle()
+
+        viewModel.genresState.test {
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Error(Constants.ERROR_NETWORK))
+
+            // When - sigue sin conexión
+            viewModel.retry()
+            advanceUntilIdle()
+
+            // Then - se ve el Loading del reintento, y vuelve el Error
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Loading)
+            assertThat(awaitItem()).isEqualTo(GenresUiState.Error(Constants.ERROR_NETWORK))
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(fakeGenresRepository.callCount).isEqualTo(2)
+    }
+
+    @Test
+    fun whenRetryIsCalledWithoutError_doesNothing() = runTest {
+        // Given - géneros cargados correctamente
+        fakeGenresRepository.result = Resource.Success(genres)
+        createViewModel()
+        advanceUntilIdle()
+
+        // When
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Then - ni recarga ni parpadeo de estado
+        assertThat(fakeGenresRepository.callCount).isEqualTo(1)
+        assertThat(viewModel.genresState.value).isEqualTo(GenresUiState.Success(genres))
     }
 }
