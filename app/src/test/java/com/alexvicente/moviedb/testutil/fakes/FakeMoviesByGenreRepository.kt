@@ -1,5 +1,7 @@
 package com.alexvicente.moviedb.testutil.fakes
 
+import androidx.paging.LoadState
+import androidx.paging.LoadStates
 import androidx.paging.PagingData
 import com.alexvicente.moviedb.core.domain.model.Movie
 import com.alexvicente.moviedb.features.genres.domain.repository.MoviesByGenreRepository
@@ -7,8 +9,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * `PagingData.from(lista)` basta en tests de
- * ViewModel (los sourceLoadStates solo importan en pantallas Compose).
+ * Mismo patrón que FakeTvSeriesRepository, pero el PagingData lleva sourceLoadStates en
+ * "reposo" (NotLoading). Sin ellos, quien lee la lista con asSnapshot() o con un
+ * LazyPagingItems se queda esperando a que el refresh termine y la lista nunca aparece.
  *
  * Un género sin entrada en `moviesByGenre` devuelve una lista vacía.
  */
@@ -24,6 +27,19 @@ class FakeMoviesByGenreRepository : MoviesByGenreRepository {
         language: String
     ): Flow<PagingData<Movie>> {
         requested += genreId to language
-        return flowOf(PagingData.from(moviesByGenre[genreId].orEmpty()))
+        return flowOf(
+            PagingData.from(
+                data = moviesByGenre[genreId].orEmpty(),
+                sourceLoadStates = IDLE_LOAD_STATES
+            )
+        )
+    }
+
+    private companion object {
+        val IDLE_LOAD_STATES = LoadStates(
+            refresh = LoadState.NotLoading(endOfPaginationReached = false),
+            prepend = LoadState.NotLoading(endOfPaginationReached = true),
+            append = LoadState.NotLoading(endOfPaginationReached = true)
+        )
     }
 }
