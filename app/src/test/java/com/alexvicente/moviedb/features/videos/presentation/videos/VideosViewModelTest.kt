@@ -190,14 +190,12 @@ class VideosViewModelTest {
         assertThat(successIds()).containsExactly("clip-a", "clip-b").inOrder()
     }
 
-    // ── Caracterización: collectors acumulados ────────────────────────────────
+    // ── Cancelación de cargas anteriores ──────────────────────────────────────
 
-    // Caracterización: loadVideos() lanza un collect nuevo sin cancelar el anterior. Si el
-    // usuario pasa de la película 1 a la 2 y la respuesta de la 1 llega tarde, pisa la lista
-    // de la 2: se muestran los videos de otra película. Cuando se corrija (cancelando el Job
-    // anterior), la respuesta de la película 1 debe ignorarse y este es el test que se actualiza.
+    // Si el usuario pasa de la película 1 a la 2 y la respuesta de la 1 llega tarde, no debe
+    // pisar la lista de la 2.
     @Test
-    fun whenAnotherMovieIsLoaded_previousMovieResponseStillOverwritesState() = runTest {
+    fun whenAnotherMovieIsLoaded_previousMovieResponseIsIgnored() = runTest {
         // Given - se pide la película 1 y, antes de que responda, la 2
         val videoOfFirst = VideoFactory.createVideo(id = "of-first", key = "k1")
         val videoOfSecond = VideoFactory.createVideo(id = "of-second", key = "k2")
@@ -206,7 +204,7 @@ class VideosViewModelTest {
         viewModel.loadVideos(2)
         advanceUntilIdle()
 
-        // When - responde la 2 (la actual)
+        // When - responde la 2 (la actual)...
         fakeRepository.flowFor(2).emit(Resource.Success(listOf(videoOfSecond)))
         advanceUntilIdle()
         assertThat(successIds()).containsExactly("of-second")
@@ -215,20 +213,31 @@ class VideosViewModelTest {
         fakeRepository.flowFor(1).emit(Resource.Success(listOf(videoOfFirst)))
         advanceUntilIdle()
 
-        // Then - la respuesta tardía de la película 1 pisa a la de la 2 (defecto)
-        assertThat(successIds()).containsExactly("of-first")
+        // Then - la lista sigue siendo la de la película 2
+        assertThat(successIds()).containsExactly("of-second")
     }
 
-    // Caracterización: el mismo defecto visto por el mecanismo. El collector de la película 1
-    // sigue suscrito aunque ya se pidió la 2. Tras la corrección, flowFor(1) debe quedar en 0.
+    // El mismo comportamiento visto por el mecanismo: el collector de la película 1 se cancela.
     @Test
-    fun whenAnotherMovieIsLoaded_previousCollectorStaysActive() = runTest {
+    fun whenAnotherMovieIsLoaded_previousCollectorIsCancelled() = runTest {
         viewModel.loadVideos(1)
         advanceUntilIdle()
         viewModel.loadVideos(2)
         advanceUntilIdle()
 
-        assertThat(fakeRepository.flowFor(1).subscriptionCount.value).isEqualTo(1)
+        assertThat(fakeRepository.flowFor(1).subscriptionCount.value).isEqualTo(0)
         assertThat(fakeRepository.flowFor(2).subscriptionCount.value).isEqualTo(1)
+    }
+
+    // El caso realista: el ViewModel sobrevive a la recreación de la vista y la misma película
+    // se pide otra vez. No deben quedar dos collectors sobre el mismo flow.
+    @Test
+    fun whenSameMovieIsLoadedTwice_onlyOneCollectorStaysActive() = runTest {
+        viewModel.loadVideos(1)
+        advanceUntilIdle()
+        viewModel.loadVideos(1)
+        advanceUntilIdle()
+
+        assertThat(fakeRepository.flowFor(1).subscriptionCount.value).isEqualTo(1)
     }
 }
