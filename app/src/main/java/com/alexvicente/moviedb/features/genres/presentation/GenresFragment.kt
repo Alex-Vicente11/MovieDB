@@ -61,7 +61,13 @@ class GenresFragment: Fragment() {
         binding.recyclerViewMovies.adapter = moviesAdapter.withLoadStateFooter(
             footer = MoviesLoadStateAdapter { moviesAdapter.retry() }
         )
-        binding.btnRetry.setOnClickListener { moviesAdapter.retry() }
+        binding.btnRetry.setOnClickListener {
+            if (viewModel.genresState.value is GenresUiState.Error) {
+                viewModel.retry()
+            } else {
+                moviesAdapter.retry()
+            }
+        }
     }
 
     private fun observeGenres() {

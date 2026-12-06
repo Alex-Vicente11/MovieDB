@@ -12,9 +12,11 @@ class SearchMoviesUseCase @Inject constructor(
     private val repository: SearchRepository
 ) {
     operator fun invoke(query: String): Flow<Resource<List<Movie>>> {
-        if (query.isBlank() || query.length < Constants.MIN_SEARCH_LENGTH) {
+        // Se valida la misma query que se envía: " a" mide 2, pero se buscaría "a"
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isBlank() || trimmedQuery.length < Constants.MIN_SEARCH_LENGTH) {
             return flow { emit(Resource.Error(Constants.ERROR_EMPTY_QUERY)) }
         }
-        return repository.searchMovies(query.trim())
+        return repository.searchMovies(trimmedQuery)
     }
 }

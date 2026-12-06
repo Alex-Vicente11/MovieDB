@@ -44,6 +44,16 @@ class GenresViewModel @Inject constructor(
         loadGenres()
     }
 
+    /**
+     * Reintenta cargar los géneros. Solo actúa si la carga anterior falló: con los géneros
+     * ya cargados o con una carga en curso se ignora (así un doble toque no lanza dos cargas).
+     */
+    fun retry() {
+        if (_genresState.value !is GenresUiState.Error) return
+        _genresState.value = GenresUiState.Loading
+        loadGenres()
+    }
+
     private fun loadGenres() {
         viewModelScope.launch {
             when (val result = getGenresUseCase()) {

@@ -2,80 +2,52 @@ package com.alexvicente.moviedb.features.favorites.presentation
 
 import app.cash.turbine.test
 import com.alexvicente.moviedb.core.data.util.Resource
-import com.alexvicente.moviedb.features.favorites.domain.model.Favorite
-import com.alexvicente.moviedb.features.favorites.domain.repository.FavoritesRepository
+import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.favorites.domain.usecase.AddFavoriteUseCase
 import com.alexvicente.moviedb.features.favorites.domain.usecase.GetFavoritesUseCase
 import com.alexvicente.moviedb.features.favorites.domain.usecase.IsFavoriteUseCase
 import com.alexvicente.moviedb.features.favorites.domain.usecase.RemoveFavoriteUseCase
+import com.alexvicente.moviedb.testutil.factories.FavoriteFactory
 import com.alexvicente.moviedb.testutil.factories.MovieFactory
+import com.alexvicente.moviedb.testutil.fakes.FakeFavoritesRepository
+import com.alexvicente.moviedb.testutil.rules.MainDispatcherRule
 import com.google.common.truth.Truth.assertThat
-import io.mockk.coEvery
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
+/**
+ * FakeFavoritesRepository se comporta como Room: la lista vive en un StateFlow que no
+ * termina, y `isFavoriteRepo(id)` se deriva de esa lista. Por eso add/remove cambian el
+ * estado que ve el ViewModel sin configurar flows a mano en cada test.
+ *
+ * Con StandardTestDispatcher, lo que lanza el ViewModel (incluido el `init`) no se
+ * ejecuta hasta advanceUntilIdle().
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FavoritesViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var mockRepository: FavoritesRepository
-    private lateinit var getFavoritesUseCase: GetFavoritesUseCase
-    private lateinit var addFavoriteUseCase: AddFavoriteUseCase
-    private lateinit var removeFavoriteUseCase: RemoveFavoriteUseCase
-    private lateinit var isFavoriteUseCase: IsFavoriteUseCase
+    private lateinit var fakeRepository: FakeFavoritesRepository
     private lateinit var viewModel: FavoritesViewModel
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
-        mockRepository = mockk(relaxed = true)
-        getFavoritesUseCase = GetFavoritesUseCase(mockRepository)
-        addFavoriteUseCase = AddFavoriteUseCase(mockRepository)
-        removeFavoriteUseCase = RemoveFavoriteUseCase(mockRepository)
-        isFavoriteUseCase = IsFavoriteUseCase(mockRepository)
+        fakeRepository = FakeFavoritesRepository()
     }
 
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
-    private fun createFavorite(
-        id: Int = 1,
-        title: String = "Inception",
-        voteAverage: Double = 8.8
-    ) = Favorite(
-        id = id,
-        title = title,
-        posterPath = "/poster.jpg",
-        voteAverage = voteAverage,
-        releaseDate = "2010-07-16",
-        overview = "A thief who steals corporate secrets",
-        addedAt = System.currentTimeMillis()
-    )
-
+    // El ViewModel carga favoritos en el init: los tests configuran el fake ANTES de llamar a esto
     private fun createViewModel() {
         viewModel = FavoritesViewModel(
-            getFavoritesUseCase,
-            addFavoriteUseCase,
-            removeFavoriteUseCase,
-            isFavoriteUseCase
+            GetFavoritesUseCase(fakeRepository),
+            AddFavoriteUseCase(fakeRepository),
+            RemoveFavoriteUseCase(fakeRepository),
+            IsFavoriteUseCase(fakeRepository)
         )
     }
 
@@ -83,29 +55,36 @@ class FavoritesViewModelTest {
 
     @Test
     fun whenCreated_initialStateIsLoading() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flow { awaitCancellation() }
+        // When - sin advanceUntilIdle(): la colección del init todavía no se ejecutó
         createViewModel()
+
+        // Then
         assertThat(viewModel.uiState.value).isInstanceOf(FavoritesUiState.Loading::class.java)
     }
 
     @Test
     fun whenFavoritesListIsEmpty_emitsEmptyState() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
         createViewModel()
         advanceUntilIdle()
+
         assertThat(viewModel.uiState.value).isInstanceOf(FavoritesUiState.Empty::class.java)
     }
 
     @Test
     fun whenFavoritesExist_emitsSuccessWithData() = runTest {
-        val favorites = listOf(
-            createFavorite(id = 1, title = "Inception", voteAverage = 8.8),
-            createFavorite(id = 2, title = "Interstellar")
+        // Given
+        fakeRepository.setFavorites(
+            listOf(
+                FavoriteFactory.createFavorite(id = 1, title = "Inception", voteAverage = 8.8),
+                FavoriteFactory.createFavorite(id = 2, title = "Interstellar")
+            )
         )
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(favorites)
+
+        // When
         createViewModel()
         advanceUntilIdle()
 
+        // Then
         val state = viewModel.uiState.value
         assertThat(state).isInstanceOf(FavoritesUiState.Success::class.java)
         assertThat((state as FavoritesUiState.Success).favorites).hasSize(2)
@@ -117,19 +96,26 @@ class FavoritesViewModelTest {
 
     @Test
     fun whenRoomEmitsUpdate_uiStateUpdatesReactively() = runTest {
-        val favorite = createFavorite(id = 1)
-        every { mockRepository.getAllFavoritesRepo() } returns flow {
-            emit(emptyList())
-            emit(listOf(favorite))
-        }
+        // Given - sin favoritos
         createViewModel()
-        advanceUntilIdle()
 
+        // When / Then - se colecta desde el principio para ver TODAS las transiciones
+        // (la versión anterior hacía advanceUntilIdle() antes y solo veía el estado final)
         viewModel.uiState.test {
-            val finalState = awaitItem()
-            assertThat(finalState).isInstanceOf(FavoritesUiState.Success::class.java)
-            assertThat((finalState as FavoritesUiState.Success).favorites).hasSize(1)
-            assertThat(finalState.favorites.first().title).isEqualTo("Inception")
+            assertThat(awaitItem()).isInstanceOf(FavoritesUiState.Loading::class.java)
+
+            advanceUntilIdle()
+            assertThat(awaitItem()).isInstanceOf(FavoritesUiState.Empty::class.java)
+
+            // Room emite: aparece un favorito
+            fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 1)))
+            advanceUntilIdle()
+
+            val success = awaitItem()
+            assertThat(success).isInstanceOf(FavoritesUiState.Success::class.java)
+            assertThat((success as FavoritesUiState.Success).favorites).hasSize(1)
+            assertThat(success.favorites.first().title).isEqualTo("Inception")
+
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -138,21 +124,17 @@ class FavoritesViewModelTest {
 
     @Test
     fun whenRemoveFavoriteCalled_delegatesToRepository() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        coEvery { mockRepository.removeFavoriteRepo(any()) } returns Resource.Success(Unit)
         createViewModel()
         advanceUntilIdle()
 
         viewModel.removeFavorite(movieId = 42)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(42) }
+        assertThat(fakeRepository.removedIds).containsExactly(42)
     }
 
     @Test
     fun whenRemoveFavoriteCalledMultipleTimes_eachCallDelegates() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        coEvery { mockRepository.removeFavoriteRepo(any()) } returns Resource.Success(Unit)
         createViewModel()
         advanceUntilIdle()
 
@@ -161,36 +143,52 @@ class FavoritesViewModelTest {
         viewModel.removeFavorite(3)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(1) }
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(2) }
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(3) }
+        assertThat(fakeRepository.removedIds).containsExactly(1, 2, 3).inOrder()
     }
 
     // ── Tests de isFavoriteState ──────────────────────────────────────────────
 
     @Test
     fun whenObserveIsFavoriteCalled_updatesIsFavoriteState() = runTest {
+        // Given - la película 99 ya es favorita
         val movie = MovieFactory.createMovie(id = 99)
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flowOf(true)
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 99)))
         createViewModel()
 
+        // When
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
+        // Then
         assertThat(viewModel.isFavoriteState.value).isTrue()
     }
 
     @Test
     fun whenMovieIsNotFavorite_isFavoriteStateIsFalse() = runTest {
         val movie = MovieFactory.createMovie(id = 99)
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flowOf(false)
         createViewModel()
 
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
+        assertThat(viewModel.isFavoriteState.value).isFalse()
+    }
+
+    @Test
+    fun whenFavoriteIsRemovedExternally_isFavoriteStateBecomesFalse() = runTest {
+        // Given - favorita y observada
+        val movie = MovieFactory.createMovie(id = 99)
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 99)))
+        createViewModel()
+        viewModel.observeIsFavorite(movie)
+        advanceUntilIdle()
+        assertThat(viewModel.isFavoriteState.value).isTrue()
+
+        // When - la fila desaparece de Room (por ejemplo, desde la pantalla de favoritos)
+        fakeRepository.setFavorites(emptyList())
+        advanceUntilIdle()
+
+        // Then - el estado sigue la base de datos, no solo la primera emisión
         assertThat(viewModel.isFavoriteState.value).isFalse()
     }
 
@@ -199,94 +197,75 @@ class FavoritesViewModelTest {
     @Test
     fun whenToggleFavoriteAndIsNotFavorite_addsFavorite() = runTest {
         val movie = MovieFactory.createMovie(id = 99)
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flowOf(false)
-        coEvery { mockRepository.addFavoriteRepo(any()) } returns Resource.Success(Unit)
         createViewModel()
-
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
         viewModel.toggleFavorite()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockRepository.addFavoriteRepo(movie) }
-        coVerify(exactly = 0) { mockRepository.removeFavoriteRepo(any()) }
+        assertThat(fakeRepository.addedMovies).containsExactly(movie)
+        assertThat(fakeRepository.removedIds).isEmpty()
+        // El fake actualiza la lista, y el ViewModel lo refleja
+        assertThat(viewModel.isFavoriteState.value).isTrue()
     }
 
     @Test
     fun whenToggleFavoriteAndIsFavorite_removesFavorite() = runTest {
         val movie = MovieFactory.createMovie(id = 99)
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flowOf(true)
-        coEvery { mockRepository.removeFavoriteRepo(any()) } returns Resource.Success(Unit)
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 99)))
         createViewModel()
-
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
         viewModel.toggleFavorite()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(99) }
-        coVerify(exactly = 0) { mockRepository.addFavoriteRepo(any()) }
+        assertThat(fakeRepository.removedIds).containsExactly(99)
+        assertThat(fakeRepository.addedMovies).isEmpty()
+        assertThat(viewModel.isFavoriteState.value).isFalse()
     }
 
     @Test
     fun whenToggleFavoriteWithoutObserving_doesNothing() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
         createViewModel()
         advanceUntilIdle()
 
         viewModel.toggleFavorite()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { mockRepository.addFavoriteRepo(any()) }
-        coVerify(exactly = 0) { mockRepository.removeFavoriteRepo(any()) }
+        assertThat(fakeRepository.addedMovies).isEmpty()
+        assertThat(fakeRepository.removedIds).isEmpty()
     }
 
     @Test
     fun whenToggleFavoriteTwice_returnsToOriginalState() = runTest {
         val movie = MovieFactory.createMovie(id = 99)
-        val isFavoriteFlow = MutableSharedFlow<Boolean>(replay = 1)
-
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns isFavoriteFlow
-        coEvery { mockRepository.addFavoriteRepo(any()) } coAnswers {
-            isFavoriteFlow.emit(true)
-            Resource.Success(Unit)      // ← retorno requerido
-        }
-        coEvery { mockRepository.removeFavoriteRepo(any()) } coAnswers {
-            isFavoriteFlow.emit(false)
-            Resource.Success(Unit)      // ← retorno requerido
-        }
-
         createViewModel()
-        isFavoriteFlow.emit(false)
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
         assertThat(viewModel.isFavoriteState.value).isFalse()
 
+        // Primer toggle: agrega
         viewModel.toggleFavorite()
         advanceUntilIdle()
-        coVerify(exactly = 1) { mockRepository.addFavoriteRepo(movie) }
+        assertThat(fakeRepository.addedMovies).containsExactly(movie)
         assertThat(viewModel.isFavoriteState.value).isTrue()
 
+        // Segundo toggle: quita, sin nuevas altas
         viewModel.toggleFavorite()
         advanceUntilIdle()
-        coVerify(exactly = 1) { mockRepository.removeFavoriteRepo(99) }
-        coVerify(exactly = 1) { mockRepository.addFavoriteRepo(movie) }
+        assertThat(fakeRepository.removedIds).containsExactly(99)
+        assertThat(fakeRepository.addedMovies).containsExactly(movie)
         assertThat(viewModel.isFavoriteState.value).isFalse()
     }
 
     @Test
     fun whenObserveIsFavoriteCalledTwice_isFavoriteStateReflectsLastMovie() = runTest {
+        // Given - solo la película 1 es favorita
         val movie1 = MovieFactory.createMovie(id = 1)
         val movie2 = MovieFactory.createMovie(id = 2)
-
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(1) } returns flowOf(true)
-        every { mockRepository.isFavoriteRepo(2) } returns flowOf(false)
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 1)))
         createViewModel()
 
         viewModel.observeIsFavorite(movie1)
@@ -301,22 +280,12 @@ class FavoritesViewModelTest {
     /**
      * Los flows de Room no terminan: mientras la fila exista siguen emitiendo. Si cada llamada a
      * observeIsFavorite() deja vivo su collector (el Job anterior no se cancela), tras N llamadas
-     * hay N collectors activos hasta que el ViewModel se limpia. Con flowOf() el flow termina
-     * solo, por eso el test anterior no puede detectarlo: aquí el flow simula uno de Room.
+     * hay N collectors activos hasta que el ViewModel se limpia. El fake cuenta los collectors
+     * vivos de isFavoriteRepo(), y su flow tampoco termina, igual que el de Room.
      */
     @Test
     fun whenObserveIsFavoriteCalledTwice_onlyTheLastCollectorStaysActive() = runTest {
         val movie = MovieFactory.createMovie(id = 99)
-        var activeCollectors = 0
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flow {
-            activeCollectors++
-            try {
-                awaitCancellation()
-            } finally {
-                activeCollectors--
-            }
-        }
         createViewModel()
 
         viewModel.observeIsFavorite(movie)
@@ -324,27 +293,49 @@ class FavoritesViewModelTest {
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
-        assertThat(activeCollectors).isEqualTo(1)
+        assertThat(fakeRepository.activeIsFavoriteCollectors).isEqualTo(1)
+    }
+
+    // Caracterización: observeIsFavorite() no reinicia isFavoriteState al cambiar de película.
+    // Hasta que el flow de la nueva película emite, el estado sigue siendo el de la anterior;
+    // con Room (que emite de forma asíncrona) esa ventana es real y un toggleFavorite() dentro
+    // de ella decidiría con el valor equivocado. Cuando se decida corregirlo (por ejemplo,
+    // reiniciando a false al cambiar de película), este es el test que se actualiza.
+    @Test
+    fun whenObserveIsFavoriteForAnotherMovie_isFavoriteStateKeepsPreviousValueUntilFirstEmission() = runTest {
+        // Given - la película 1 es favorita y está observada
+        val movie1 = MovieFactory.createMovie(id = 1)
+        val movie2 = MovieFactory.createMovie(id = 2)
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 1)))
+        createViewModel()
+        viewModel.observeIsFavorite(movie1)
+        advanceUntilIdle()
+        assertThat(viewModel.isFavoriteState.value).isTrue()
+
+        // When - se pasa a la película 2, sin dejar que la nueva colección emita
+        viewModel.observeIsFavorite(movie2)
+
+        // Then - todavía es el valor de la película 1...
+        assertThat(viewModel.isFavoriteState.value).isTrue()
+
+        // ...y se corrige cuando llega la primera emisión de la película 2
+        advanceUntilIdle()
+        assertThat(viewModel.isFavoriteState.value).isFalse()
     }
 
     @Test
     fun whenRemoveFavoriteCalled_uiStateUpdatesToEmpty() = runTest {
-        val favorite = createFavorite(id = 1)
-        val favoritesFlow = MutableSharedFlow<List<Favorite>>(replay = 1)
-        every { mockRepository.getAllFavoritesRepo() } returns favoritesFlow
-
-        favoritesFlow.emit(listOf(favorite))
+        // Given - un favorito cargado
+        fakeRepository.setFavorites(listOf(FavoriteFactory.createFavorite(id = 1)))
         createViewModel()
         advanceUntilIdle()
         assertThat(viewModel.uiState.value).isInstanceOf(FavoritesUiState.Success::class.java)
 
-        coEvery { mockRepository.removeFavoriteRepo(1) } coAnswers {
-            favoritesFlow.emit(emptyList())
-            Resource.Success(Unit)      // ← retorno requerido
-        }
-
+        // When - el fake actualiza la lista al borrar, como haría Room
         viewModel.removeFavorite(1)
         advanceUntilIdle()
+
+        // Then
         assertThat(viewModel.uiState.value).isInstanceOf(FavoritesUiState.Empty::class.java)
     }
 
@@ -352,32 +343,30 @@ class FavoritesViewModelTest {
 
     @Test
     fun whenRemoveFavoriteFails_emitsErrorEvent() = runTest {
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        coEvery { mockRepository.removeFavoriteRepo(any()) } returns
-                Resource.Error("Error interno. Intenta de nuevo.")
+        // Given
+        fakeRepository.removeResult = Resource.Error(Constants.ERROR_DATABASE)
         createViewModel()
         advanceUntilIdle()
 
+        // When / Then - errorEvent no tiene replay: hay que colectar antes de provocar el error
         viewModel.errorEvent.test {
             viewModel.removeFavorite(1)
             advanceUntilIdle()
-            assertThat(awaitItem()).isEqualTo("Error interno. Intenta de nuevo.")
+            assertThat(awaitItem()).isEqualTo(Constants.ERROR_DATABASE)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
     fun whenAddFavoriteFails_emitsErrorEvent() = runTest {
+        // Given
         val movie = MovieFactory.createMovie(id = 99)
-        every { mockRepository.getAllFavoritesRepo() } returns flowOf(emptyList())
-        every { mockRepository.isFavoriteRepo(99) } returns flowOf(false)
-        coEvery { mockRepository.addFavoriteRepo(any()) } returns
-                Resource.Error("No se pudo guardar el favorito.")
+        fakeRepository.addResult = Resource.Error("No se pudo guardar el favorito.")
         createViewModel()
-
         viewModel.observeIsFavorite(movie)
         advanceUntilIdle()
 
+        // When / Then
         viewModel.errorEvent.test {
             viewModel.toggleFavorite()
             advanceUntilIdle()

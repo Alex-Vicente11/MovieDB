@@ -4,89 +4,67 @@ import app.cash.turbine.test
 import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.popular_movies.domain.usecase.GetPopularMoviesUseCase
 import com.alexvicente.moviedb.features.popular_movies.presentation.MainUiState
-import com.alexvicente.moviedb.features.search.domain.repository.SearchRepository
 import com.alexvicente.moviedb.features.search.domain.usecase.SearchMoviesUseCase
 import com.alexvicente.moviedb.testutil.factories.MovieFactory
 import com.alexvicente.moviedb.testutil.factories.ResourceFactory
 import com.alexvicente.moviedb.testutil.fakes.FakePopularMoviesRepository
+import com.alexvicente.moviedb.testutil.fakes.FakeSearchRepository
+import com.alexvicente.moviedb.testutil.rules.MainDispatcherRule
 import com.google.common.truth.Truth.assertThat
-import io.mockk.coEvery
-import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
 
 /**
  * Responsabilidad del ViewModel:
  *   - Traducir Resource<List<Movie>> -> MainUiState
  *   - Manejar lista vacía como MainUiState.Empty (solo en searchMovies)
+ *   - Mantener un único Job activo: una carga nueva cancela la anterior
  *   - Exponer el estado correcto en uiState: StateFlow
  *
  * Herramientas
- *  FakePopularMoviesRepository -> simula lógica offline-first para getPopularMovies
- *  MockK (SearchRepository)    -> simula respuestas simples para searchMovies
- *  StandardTestDispatcher      -> controla la ejecución de coroutines manualmente
+ *  FakePopularMoviesRepository -> simula la lógica offline-first de getPopularMovies
+ *  FakeSearchRepository        -> respuesta configurable por query (también flows lentos)
+ *  MainDispatcherRule          -> reemplaza Dispatchers.Main por un StandardTestDispatcher
  *  Turbine                     -> colecta y verifica emisiones del StateFlow
  *
- *  ¿Por qué StandardTestDispatcher en lugar de UnconfinedTestDispatcher?
- *  StandardTestDispatcher pausa las coroutines hasta que llamamos a advanceUntilIdle()
- *  Esto nos da control preciso sobre cuándo se ejecuta cada coroutine,
- *  UnconfinedTestDispatcher ejecuta todoo inmediatamente - más simple pero
- *  menos control sobre el orden de emisiones.
+ * ¿Por qué StandardTestDispatcher en lugar de UnconfinedTestDispatcher?
+ * StandardTestDispatcher pausa las coroutines hasta que llamamos a advanceUntilIdle().
+ * Esto da control preciso sobre cuándo se ejecuta cada coroutine; Unconfined ejecuta
+ * todoo de inmediato: más simple, pero con menos control sobre el orden de emisiones.
+ *
+ * Los dos fakes se crean en cada setUp, así que no hace falta limpiarlos en @After.
  */
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
 
-    // Dispatcher de test
+    // Reemplaza Dispatchers.Main antes de cada test y lo restaura después.
+    // Sin esto, viewModelScope.launch usaría el Main real y fallaría en JVM.
+    // runTest toma el scheduler de este dispatcher, por eso advanceUntilIdle() funciona.
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
 
-    // StandardTestDispatcher: las coroutines no se ejecutan hasta advanceUntilIlde()
-    // Reemplaza Dispatchers.Main durante los tests para que viewModelScope funcione
-    private val testDispatcher = StandardTestDispatcher()
-
-    // Dependencias
-
-    // Fake para popular movies - modela offline-first con propiedades configurables
     private lateinit var fakePopularMoviesRepository: FakePopularMoviesRepository
-    private lateinit var getPopularMoviesUseCase: GetPopularMoviesUseCase
-
-    // Mock para search - comportamiento simple, configurado para test
-    private lateinit var mockSearchRepository: SearchRepository
-    private lateinit var searchMoviesUseCase: SearchMoviesUseCase
-
+    private lateinit var fakeSearchRepository: FakeSearchRepository
     private lateinit var viewModel: MainViewModel
 
     @Before
     fun setUp() {
-        // Reemplaza Dispatchers.Main por el dispatcher de test
-        // Sin esto, viewModelScope.launch usaría el Main real y fallaría en JVM
-        Dispatchers.setMain(testDispatcher)
-
         fakePopularMoviesRepository = FakePopularMoviesRepository()
-        getPopularMoviesUseCase = GetPopularMoviesUseCase(fakePopularMoviesRepository)
+        fakeSearchRepository = FakeSearchRepository()
 
-        mockSearchRepository = mockk()
-        searchMoviesUseCase = SearchMoviesUseCase(mockSearchRepository)
-
-        viewModel = MainViewModel(searchMoviesUseCase, getPopularMoviesUseCase)
-    }
-
-    @After
-    fun tearDown() {
-        // Restaura Dispatchers.Main al estado original después de cada test
-        Dispatchers.resetMain()
-        fakePopularMoviesRepository.reset()
+        // Los use cases son los reales: así se prueba también la validación de la query
+        viewModel = MainViewModel(
+            SearchMoviesUseCase(fakeSearchRepository),
+            GetPopularMoviesUseCase(fakePopularMoviesRepository)
+        )
     }
 
     // ESTADO INICIAL
@@ -98,6 +76,7 @@ class MainViewModelTest {
     }
 
     // getPopularMovies - TRADUCCIÓN DE RESOURCE A UISTATE
+
     @Test
     fun whenGetPopularMoviesCalled_emitsLoadingThenSuccess() = runTest {
         // Given
@@ -109,14 +88,14 @@ class MainViewModelTest {
 
             viewModel.getPopularMovies()
 
-            // advanceUtilIdle() ejecuta todas las coroutines pendientes
+            // advanceUntilIdle() ejecuta todas las coroutines pendientes
             // hasta que no queda trabajo por hacer
             advanceUntilIdle()
 
-            // Loading: traducción de Resource.Loading -> MainState.Loading
+            // Loading: traducción de Resource.Loading -> MainUiState.Loading
             assertThat(awaitItem()).isInstanceOf(MainUiState.Loading::class.java)
 
-            // Success: traducción de Resource.Success -> MainState.Success
+            // Success: traducción de Resource.Success -> MainUiState.Success
             val success = awaitItem()
             assertThat(success).isInstanceOf(MainUiState.Success::class.java)
             assertThat((success as MainUiState.Success).movies).hasSize(5)
@@ -138,13 +117,11 @@ class MainViewModelTest {
             viewModel.getPopularMovies()
             advanceUntilIdle()
 
-            // Loading: traducción de Resource.Loading -> MainState.Loading
             assertThat(awaitItem()).isInstanceOf(MainUiState.Loading::class.java)
 
             val error = awaitItem()
-
             assertThat(error).isInstanceOf(MainUiState.Error::class.java)
-            //Verifica que el mensaje llega intacto a la UI
+            // Verifica que el mensaje llega intacto a la UI
             assertThat((error as MainUiState.Error).message)
                 .isEqualTo(Constants.ERROR_NETWORK)
 
@@ -152,36 +129,36 @@ class MainViewModelTest {
         }
     }
 
-   @Test
-   fun whenGetPopularMoviesReturnsOfflineFirstSequence_emitsThreeStates() = runTest {
-       // Given - simula la secuencia completa: Loading -> cache -> red
-       fakePopularMoviesRepository.shouldEmitCacheFirst = true
-       fakePopularMoviesRepository.cachedMovies = MovieFactory.createMovieList(2)
-       fakePopularMoviesRepository.movies = MovieFactory.createMovieList(5)
+    @Test
+    fun whenGetPopularMoviesReturnsOfflineFirstSequence_emitsThreeStates() = runTest {
+        // Given - simula la secuencia completa: Loading -> caché -> red
+        fakePopularMoviesRepository.shouldEmitCacheFirst = true
+        fakePopularMoviesRepository.cachedMovies = MovieFactory.createMovieList(2)
+        fakePopularMoviesRepository.movies = MovieFactory.createMovieList(5)
 
-       // When / Then
-       viewModel.uiState.test {
-           assertThat(awaitItem()).isInstanceOf(MainUiState.Idle::class.java)
+        // When / Then
+        viewModel.uiState.test {
+            assertThat(awaitItem()).isInstanceOf(MainUiState.Idle::class.java)
 
-           viewModel.getPopularMovies()
-           advanceUntilIdle()
+            viewModel.getPopularMovies()
+            advanceUntilIdle()
 
-           // 1. Loading
-           assertThat(awaitItem()).isInstanceOf(MainUiState.Loading::class.java)
+            // 1. Loading
+            assertThat(awaitItem()).isInstanceOf(MainUiState.Loading::class.java)
 
-           // 2. Success con caché (2 movies)
-           val cacheState = awaitItem()
-           assertThat(cacheState).isInstanceOf(MainUiState.Success::class.java)
-           assertThat((cacheState as MainUiState.Success).movies).hasSize(2)
+            // 2. Success con caché (2 movies)
+            val cacheState = awaitItem()
+            assertThat(cacheState).isInstanceOf(MainUiState.Success::class.java)
+            assertThat((cacheState as MainUiState.Success).movies).hasSize(2)
 
-           // 3. Success con datos frescos (5 movies)
-           val freshState = awaitItem()
-           assertThat(freshState).isInstanceOf(MainUiState.Success::class.java)
-           assertThat((freshState as MainUiState.Success).movies).hasSize(5)
+            // 3. Success con datos frescos (5 movies)
+            val freshState = awaitItem()
+            assertThat(freshState).isInstanceOf(MainUiState.Success::class.java)
+            assertThat((freshState as MainUiState.Success).movies).hasSize(5)
 
-           cancelAndIgnoreRemainingEvents()
-       }
-   }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     // searchMovies - TRADUCCIÓN DE RESOURCE A UISTATE
 
@@ -189,7 +166,7 @@ class MainViewModelTest {
     fun whenSearchMoviesReturnsResults_emitsLoadingThenSuccess() = runTest {
         // Given
         val movies = MovieFactory.createMovieList(3)
-        coEvery { mockSearchRepository.searchMovies(any()) } returns flowOf(
+        fakeSearchRepository.result = flowOf(
             ResourceFactory.loading(),
             ResourceFactory.successMovies(movies)
         )
@@ -213,11 +190,9 @@ class MainViewModelTest {
 
     @Test
     fun whenSearchMoviesReturnsEmptyList_emitsEmpty() = runTest {
-        // Given - lista vacía es el único caso donde ViewModel emite Empty
+        // Given - lista vacía es el único caso donde el ViewModel emite Empty
         // Esta lógica está en el ViewModel, no en el UseCase
-        coEvery { mockSearchRepository.searchMovies(any()) } returns flowOf(
-            ResourceFactory.emptyMovies()
-        )
+        fakeSearchRepository.result = flowOf(ResourceFactory.emptyMovies())
 
         // When / Then
         viewModel.uiState.test {
@@ -236,9 +211,7 @@ class MainViewModelTest {
     @Test
     fun whenSearchMoviesReturnsError_emitsError() = runTest {
         // Given
-        coEvery { mockSearchRepository.searchMovies(any()) } returns flowOf(
-            ResourceFactory.networkError()
-        )
+        fakeSearchRepository.result = flowOf(ResourceFactory.networkError())
 
         // When / Then
         viewModel.uiState.test {
@@ -258,8 +231,7 @@ class MainViewModelTest {
 
     @Test
     fun whenSearchQueryIsBlank_emitsErrorFromUseCase() = runTest {
-        // Given - query vacío es interceptado por el UseCase antes de llegar al repositorio
-        // No necesitamos configurar el mock porque el UseCase nunca lo llama
+        // Given - un query vacío lo intercepta el UseCase antes de llegar al repositorio
 
         // When / Then
         viewModel.uiState.test {
@@ -275,6 +247,44 @@ class MainViewModelTest {
 
             cancelAndIgnoreRemainingEvents()
         }
+
+        // El repositorio nunca fue consultado
+        assertThat(fakeSearchRepository.requested).isEmpty()
+    }
+
+    // searchMovies - LA QUERY LLEGA AL REPOSITORIO COMO DEBE
+
+    @Test
+    fun whenSearchQueryHasSurroundingSpaces_repositoryReceivesTrimmedQuery() = runTest {
+        // Given
+        fakeSearchRepository.respondTo(
+            "batman",
+            flowOf(ResourceFactory.successMovies(MovieFactory.createMovieList(2)))
+        )
+
+        // When - ViewModel + UseCase reales: el trim ocurre en el UseCase
+        viewModel.searchMovies("  batman  ")
+        advanceUntilIdle()
+
+        // Then
+        assertThat(fakeSearchRepository.requested).containsExactly("batman")
+        assertThat(viewModel.uiState.value).isInstanceOf(MainUiState.Success::class.java)
+    }
+
+    @Test
+    fun whenSearchQueryHasExactlyTwoChars_reachesRepository() = runTest {
+        // Given - 2 caracteres es el mínimo válido (Constants.MIN_SEARCH_LENGTH)
+        fakeSearchRepository.result = flowOf(
+            ResourceFactory.successMovies(MovieFactory.createMovieList(1))
+        )
+
+        // When
+        viewModel.searchMovies("ab")
+        advanceUntilIdle()
+
+        // Then
+        assertThat(fakeSearchRepository.requested).containsExactly("ab")
+        assertThat(viewModel.uiState.value).isInstanceOf(MainUiState.Success::class.java)
     }
 
     // TRANSICIONES ENTRE FUNCIONES
@@ -283,8 +293,9 @@ class MainViewModelTest {
     fun whenSearchCalledAfterPopularMovies_stateUpdatesCorrectly() = runTest {
         // Given
         fakePopularMoviesRepository.movies = MovieFactory.createMovieList(5)
-        coEvery { mockSearchRepository.searchMovies("batman") } returns flowOf(
-            ResourceFactory.successMovies(MovieFactory.createMovieList(2))
+        fakeSearchRepository.respondTo(
+            "batman",
+            flowOf(ResourceFactory.successMovies(MovieFactory.createMovieList(2)))
         )
 
         // Primera acción: popular movies
@@ -301,7 +312,7 @@ class MainViewModelTest {
         }
 
         // Segunda acción: search
-        // El mock de search solo emite Success — sin Loading intermedio
+        // El fake de search solo emite Success - sin Loading intermedio
         // porque ResourceFactory.successMovies() no incluye Loading
         viewModel.uiState.test {
             // Estado actual del StateFlow: Success de popular movies
@@ -310,7 +321,7 @@ class MainViewModelTest {
             viewModel.searchMovies("batman")
             advanceUntilIdle()
 
-            // Va directo a Success — el mock no emite Loading
+            // Va directo a Success - el fake no emite Loading
             val searchResult = awaitItem()
             assertThat(searchResult).isInstanceOf(MainUiState.Success::class.java)
             assertThat((searchResult as MainUiState.Success).movies).hasSize(2)
@@ -324,10 +335,10 @@ class MainViewModelTest {
     @Test
     fun whenPopularRequestedWhileSearchInFlight_searchResultDoesNotOverwritePopular() = runTest {
         // Given - una búsqueda lenta (1 s virtual) y populares inmediatas
-        coEvery { mockSearchRepository.searchMovies("batman") } returns flow {
+        fakeSearchRepository.respondTo("batman", flow {
             delay(1_000)
             emit(ResourceFactory.successMovies(MovieFactory.createMovieList(2)))
-        }
+        })
         fakePopularMoviesRepository.movies = MovieFactory.createMovieList(5)
 
         // When - el usuario busca y, antes de la respuesta, vuelve a populares
@@ -345,12 +356,13 @@ class MainViewModelTest {
     @Test
     fun whenNewSearchStartsWhileAnotherIsInFlight_onlyLatestResultIsShown() = runTest {
         // Given - "ba" responde tarde, "bat" responde enseguida
-        coEvery { mockSearchRepository.searchMovies("ba") } returns flow {
+        fakeSearchRepository.respondTo("ba", flow {
             delay(1_000)
             emit(ResourceFactory.successMovies(MovieFactory.createMovieList(2)))
-        }
-        coEvery { mockSearchRepository.searchMovies("bat") } returns flowOf(
-            ResourceFactory.successMovies(MovieFactory.createMovieList(3))
+        })
+        fakeSearchRepository.respondTo(
+            "bat",
+            flowOf(ResourceFactory.successMovies(MovieFactory.createMovieList(3)))
         )
 
         // When

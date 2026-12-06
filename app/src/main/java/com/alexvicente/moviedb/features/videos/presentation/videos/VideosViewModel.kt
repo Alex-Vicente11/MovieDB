@@ -6,6 +6,7 @@ import com.alexvicente.moviedb.core.data.util.Resource
 import com.alexvicente.moviedb.features.videos.domain.model.Video
 import com.alexvicente.moviedb.features.videos.domain.usecase.GetMovieVideosUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,8 +21,13 @@ class VideosViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<VideosUiState>(VideosUiState.Idle)
     val uiState: StateFlow<VideosUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+
     fun loadVideos(movieId: Int) {
-        viewModelScope.launch {
+        // Una carga nueva cancela la anterior: el flow del repositorio no termina por sí solo,
+        // y sin cancelar se acumulan collectors que pueden pisar el estado con datos viejos
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             getMovieVideosUseCase(movieId).collect { resource ->
                 _uiState.value = when (resource) {
                     is Resource.Loading -> VideosUiState.Loading

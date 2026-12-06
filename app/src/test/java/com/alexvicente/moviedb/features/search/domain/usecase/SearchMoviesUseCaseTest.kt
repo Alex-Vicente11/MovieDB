@@ -78,6 +78,33 @@ class SearchMoviesUseCaseTest {
         coVerify(exactly = 1) { mockRepository.searchMovies(validQuery) }
     }
 
+    // ── Validación sobre la query recortada ───────────────────────────────────
+
+    // Se valida la query ya recortada: " a" mide 2 con el espacio, pero se buscaría "a",
+    // por debajo de MIN_SEARCH_LENGTH.
+    @Test
+    fun whenQueryIsSingleCharWithLeadingSpace_emitsErrorAndSkipsRepository() = runTest {
+        useCase(" a").test {
+            val item = awaitItem()
+            assertThat(item).isInstanceOf(Resource.Error::class.java)
+            assertThat((item as Resource.Error).message)
+                .isEqualTo(Constants.ERROR_EMPTY_QUERY)
+            awaitComplete()
+        }
+        coVerify(exactly = 0) { mockRepository.searchMovies(any()) }
+    }
+
+    @Test
+    fun whenQueryIsSingleCharWithTrailingSpace_emitsErrorAndSkipsRepository() = runTest {
+        useCase("a ").test {
+            val item = awaitItem()
+            assertThat(item).isInstanceOf(Resource.Error::class.java)
+            assertThat((item as Resource.Error).message)
+                .isEqualTo(Constants.ERROR_EMPTY_QUERY)
+            awaitComplete()
+        }
+        coVerify(exactly = 0) { mockRepository.searchMovies(any()) }
+    }
     // ── Tests de transformación del query ─────────────────────────────────────
 
     @Test

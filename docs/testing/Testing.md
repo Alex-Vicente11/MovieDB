@@ -22,7 +22,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (449 el 29-nov-2026)
+# Conteo de tests unitarios (492 el 5-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -82,6 +82,11 @@ librerías presentes en ambos classpaths.
 - **Caracterización:** un test que fija un comportamiento que puede ser un defecto (por ejemplo,
   `Favorite.getPosterUrl()` sin póster devuelve `"N/A"`) lleva el comentario `// Caracterización:` y el caso se
   anota en Pendiente. Cuando se decida cambiarlo, ese es el test que se actualiza.
+- **Defecto → corrección en dos pasos:** primero un test `// Caracterización:` en su propio commit y después el
+  arreglo, también en su propio commit (`fix(...)`), que invierte esos tests. Al aplicar el arreglo con los tests
+  sin tocar deben fallar exactamente los de caracterización: así se comprueba que detectan el cambio. Un defecto ya
+  corregido no va a Pendiente (por ejemplo, la validación de `SearchMoviesUseCase` sobre la query recortada, o la
+  cancelación de la carga anterior en `MovieDetailsViewModel` y `VideosViewModel`).
 - **Código que el test no puede llamar:** si el método es `protected` o la clase es final (`ReleaseTree.isLoggable`),
   se prueba por la API pública (aquí, `Timber.w` y `Timber.e`). Las llamadas estáticas externas se simulan con
   `mockkStatic` y se liberan con `unmockkStatic` en `@After`.
@@ -90,6 +95,27 @@ librerías presentes en ambos classpaths.
   `response.exception`: se prueban las dos vías.
 - **Clases del SDK de Android en JVM:** las de `android.jar` (por ejemplo, `SQLiteException`) lanzan `Stub!` en un
   test JVM plano. Ese test usa Robolectric con la misma `@Config` que los de Compose.
+
+## Tests de ViewModel
+
+- **Dispatcher:** `@get:Rule val mainDispatcherRule = MainDispatcherRule()` reemplaza `Dispatchers.Main` por un
+  `StandardTestDispatcher`. Lo que lanza el ViewModel (incluido el `init`) no corre hasta `advanceUntilIdle()`, y
+  `runTest` toma el scheduler de ese dispatcher.
+- **Use cases reales, repositorio falso:** los use cases son clases finas y se instancian reales, así también se
+  prueba su validación (id inválido, query corta). Los fakes se crean en cada `setUp`: no hace falta `reset()`.
+- **Ver todas las transiciones de un `StateFlow`:** colectar con Turbine antes de provocarlas. Si se hace
+  `advanceUntilIdle()` antes de observar, solo se ve el estado final. Igual con un `SharedFlow` sin replay
+  (`errorEvent`): se colecta antes de provocar el error.
+- **Flows que no terminan (Room):** `FakeFavoritesRepository` usa un `StateFlow` y `isFavoriteRepo(id)` se deriva de
+  la lista. `FakeMovieDetailsRepository` y `FakeVideosRepository` crean un `MutableSharedFlow` por id, sin replay:
+  hay que dejar que el ViewModel colecte (`advanceUntilIdle()`) antes de emitir. Para comprobar que se cancela un
+  collector: `flowFor(id).subscriptionCount.value` y `activeIsFavoriteCollectors`.
+- **Paging:** `FakeMoviesByGenreRepository` entrega `PagingData.from(lista, sourceLoadStates = ...)` en reposo; sin
+  load states, `asSnapshot()` espera a que termine el refresh. `cachedIn(viewModelScope)` arranca de forma
+  perezosa: el repositorio no se consulta hasta que alguien colecta `movies`, así que se colecta (`asSnapshot()` o
+  Turbine) antes de cambiar de género o de comprobar que no se pidió nada.
+- **Precondiciones:** un test no se apoya en lo que protege otro (por ejemplo, afirmar el género inicial dentro del
+  test de `onGenreSelected`): si esa línea se rompe, caen dos tests por el mismo motivo.
 
 ## Tests de UI Compose
 
@@ -135,6 +161,14 @@ Notas de la práctica:
   `Video.toEntity` no tenía test de `cachedAt`).
 - Un mutante que sobrevive puede ser equivalente (no cambia nada observable). Se revisa y se descarta con una
   nota; no se fuerza un test.
+- Si una mutación rompe más tests de los previstos, revisa si un test depende de la precondición de otro y
+  desacóplalo (así se encontró que `whenGenreIsSelected_currentGenreIdUpdates` asumía el género inicial).
+- Equivalentes encontrados hasta ahora (sobreviven a propósito):
+  - `GenresViewModel.onGenreSelected`: el `if (_selectedGenreId.value != genreId)` es redundante, porque un
+    `StateFlow` ignora un valor igual al actual.
+  - `VideosViewModel`: los criterios `isOfficialTrailer()` y `official` del `sortedWith` no cambian el orden: un
+    trailer oficial ya gana por los demás criterios, y `GetMovieVideosUseCase` ordena antes por `official` (el sort
+    es estable).
 
 ## Cobertura
 
@@ -142,14 +176,21 @@ Línea base (22-nov-2026, rama `test/pyramid-foundation`, solo unit tests de `de
 DI/GraphQL/debug): **53 % de instrucciones** (10.884 de 23.619 sin cubrir) y **40 % de ramas** (1.194 de 1.990
 sin cubrir).
 
-Última medición (29-nov-2026, rama `test/pyramid-unit-logic`, 449 tests): **59 % de instrucciones** (9.510 de
+Medición del 29-nov-2026 (rama `test/pyramid-unit-logic`, 449 tests): **59 % de instrucciones** (9.510 de
 23.625 sin cubrir) y **45 % de ramas** (1.082 de 1.990 sin cubrir). Son 1.380 instrucciones y 112 ramas más
 cubiertas que en la línea base. El denominador creció 6 instrucciones por el código de producción nuevo
 (`getFormattedPopularity()` y los `Locale.US`). JaCoCo trunca los porcentajes: 14.115 / 23.625 = 59,7 % se
 muestra como 59 %.
 
-Esta medición excluye Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
-`core/debug`, así que **no es comparable con mediciones anteriores** (el denominador es otro).
+Última medición (5-dic-2026, rama `test/pyramid-unit-viewmodels`, 492 tests): **62 % de instrucciones** (8.907 de
+23.672 sin cubrir) y **46 % de ramas** (1.061 de 1.998 sin cubrir). Son 650 instrucciones y 29 ramas más cubiertas
+que el 29-nov (14.765 y 937 cubiertas; entonces 14.115 y 908) y 2.030 instrucciones y 141 ramas más que la línea
+base. El denominador creció 47 instrucciones y 8 ramas por el código de producción nuevo de la rama (`retry()`, la
+cancelación de la carga anterior, la validación sobre la query recortada y el cableado del botón de
+`GenresFragment`). JaCoCo trunca: 937 / 1.998 = 46,9 % se muestra como 46 %.
+
+Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
+`core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
 Las futuras se comparan contra esta línea base.
 
 CI (workflow de PR) ejecuta `jacocoTestReport` y publica el reporte como artefacto `jacoco-report`.
@@ -169,6 +210,13 @@ Cómo leer el reporte:
   cada clase, no el porcentaje del paquete.
 - **Capas de lógica de Series ya altas:** `tv_series.presentation` 96 %, `data.repository` 96 %,
   `data.paging` 98 % y `domain.usecase` 100 %.
+- **Capas de ViewModel y use case (rama `test/pyramid-unit-viewmodels`):** los use cases de `search`, `genres`,
+  `favorites`, `videos`, `movie_details` y `popular_movies` están al 100 %. `popular_movies.presentation.main`
+  100 % y 100 % de ramas, `movie_details.presentation.details` 95 % y 100 %, `videos.presentation.videos` 98 % y
+  100 %. En `favorites.presentation` (48 % y 75 %) y `genres.presentation` (21 % y 34 %) el porcentaje del paquete
+  lo arrastran `FavoritesFragment` y `GenresFragment` (0 %): `FavoritesViewModel` está al 100 % de instrucciones y
+  ramas, y de `GenresViewModel` solo queda sin cubrir la rama `Resource.Loading` de `loadGenres` (y la rama parcial
+  de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `core.data.local.mapper`, `movie_details.domain.model` y
   `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 95 % y
   83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
@@ -184,6 +232,12 @@ Cómo leer el reporte:
   - En `ErrorMapper`, `throwable.message ?: ERROR_UNKNOWN` no llega nunca a la alternativa: `GraphQLDataException`
     exige un mensaje.
   - En `ReleaseTree`, la guardia `if (!isLoggable(...)) return` de `log()` es redundante: Timber ya filtra antes.
+  - En las `data class` de estado (`GenresUiState.Error`/`Success`, `MovieDetailsUiState.Error`/`Success`,
+    `VideosUiState.Error`) quedan al 76 % los métodos que Kotlin genera (`copy`, `equals`...), y los lambdas de
+    coroutines de los ViewModels (`...new Function2() {...}`) quedan entre 84 % y 88 %: son clases generadas.
+  - En `GenresViewModel.loadGenres`, la rama `Resource.Loading` deja el estado en `Loading`, que ya es el inicial:
+    no tiene test porque ningún test podría distinguirla (por el mismo motivo, la comprobación de `Resource.Error`
+    queda con una rama parcial).
 - **Si cambias las exclusiones,** borra `app\build\reports\jacoco` antes de regenerar: el reporte no limpia
   las carpetas de paquetes que dejaron de incluirse.
 
@@ -202,12 +256,20 @@ Cómo leer el reporte:
 - **Decisiones sobre comportamientos fijados** (marcados con `// Caracterización:` en los tests):
   `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
   vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
-  ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión".
+  ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión"; con una lista de géneros
+  vacía, `GenresViewModel` emite `Success(emptyList())` y no selecciona ningún género; `onGenreSelected()` fija el
+  género aunque la carga haya fallado y no haya selección previa; `observeIsFavorite()` no reinicia
+  `isFavoriteState` al cambiar de película, así que conserva el valor de la anterior hasta la primera emisión (con
+  Room esa ventana es real: un `toggleFavorite()` dentro de ella decidiría con el valor equivocado).
 - **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
 - **`PopularMoviesRepositoryImpl` y Apollo:** Apollo 4 entrega los errores de red y HTTP en `response.exception`, y
   esa vía ya está probada (tres tests; si se borra `response.exception?.let { throw it }` fallan los tres). El
   paquete queda en 97 % y 77 % de ramas. Siguen sin probarse una respuesta con errores y datos a la vez, y una
   respuesta sin datos ni errores, que se trataría como lista vacía: se emitiría `Success` vacío y se llamaría a
   `replacePopularMovies` con una lista vacía.
-- **Fuera de esta capa:** repositorios, use cases y ViewModels de genres, videos, movie_details y favorites
-  (lógica con estado), y `AuthInterceptor` y `NetworkModule` (integración).
+- **Fuera de esta capa:** los repositorios de genres, videos y favorites (`data.repository` al 0 %), los Fragments
+  y adapters XML (0 % en unit tests; los cubren los instrumentados), y `AuthInterceptor` y `NetworkModule`
+  (integración).
+- **`GenresFragment`:** el botón "Reintentar" recarga los géneros si fallaron (`GenresViewModel.retry()`) y, si no,
+  reintenta las películas. Solo está verificado a mano; falta un test instrumentado.
+- **`ResourceFactory.serverError(code)`** ignora `code` y siempre devuelve `Constants.ERROR_SERVER`.
