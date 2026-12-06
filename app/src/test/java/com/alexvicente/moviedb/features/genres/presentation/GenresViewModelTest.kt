@@ -154,6 +154,24 @@ class GenresViewModelTest {
         assertThat(viewModel.currentGenreId).isEqualTo(35)
     }
 
+    // Caracterización: con la carga de géneros fallida no hay género seleccionado, pero
+    // onGenreSelected() igualmente lo fija. La UI no puede llegar a este caso (los chips solo
+    // existen con los géneros cargados); se fija porque la API del ViewModel lo permite.
+    @Test
+    fun whenGenreIsSelectedWithNoPreviousSelection_currentGenreIdUpdates() = runTest {
+        // Given - la carga de géneros falló: no hay género seleccionado
+        fakeGenresRepository.result = Resource.Error(Constants.ERROR_NETWORK)
+        createViewModel()
+        advanceUntilIdle()
+        assertThat(viewModel.currentGenreId).isNull()
+
+        // When
+        viewModel.onGenreSelected(35)
+
+        // Then
+        assertThat(viewModel.currentGenreId).isEqualTo(35)
+    }
+
     // ── Reintento ─────────────────────────────────────────────────────────────
 
     @Test
