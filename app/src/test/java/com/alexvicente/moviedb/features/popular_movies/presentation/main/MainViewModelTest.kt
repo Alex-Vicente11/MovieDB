@@ -160,6 +160,24 @@ class MainViewModelTest {
         }
     }
 
+    // Caracterización: con la lista de populares vacía el estado es Success(vacío), no Empty
+    // (hoy solo la búsqueda emite Empty). Si se decide que Populares también debe mostrar
+    // Empty, este es el test que se actualiza.
+    @Test
+    fun whenGetPopularMoviesReturnsEmptyList_emitsSuccessWithEmptyList() = runTest {
+        // Given
+        fakePopularMoviesRepository.movies = emptyList()
+
+        // When
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+
+        // Then
+        val state = viewModel.uiState.value
+        assertThat(state).isInstanceOf(MainUiState.Success::class.java)
+        assertThat((state as MainUiState.Success).movies).isEmpty()
+    }
+
     // searchMovies - TRADUCCIÓN DE RESOURCE A UISTATE
 
     @Test

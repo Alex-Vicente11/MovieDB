@@ -22,7 +22,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (492 el 5-dic-2026)
+# Conteo de tests unitarios (509 el 11-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -116,6 +116,11 @@ librerías presentes en ambos classpaths.
   Turbine) antes de cambiar de género o de comprobar que no se pidió nada.
 - **Precondiciones:** un test no se apoya en lo que protege otro (por ejemplo, afirmar el género inicial dentro del
   test de `onGenreSelected`): si esa línea se rompe, caen dos tests por el mismo motivo.
+- **Use cases:** `GetMovieDetailsUseCaseTest` y `GetMovieVideosUseCaseTest` prueban el contrato propio del use
+  case: un id `<= 0` emite `ERROR_INVALID_ID` sin tocar el repositorio, el id llega intacto, `Loading` y `Error`
+  pasan sin cambios y, en Videos, el filtro y el orden. No usan `MainDispatcherRule`. Los fakes registran el id
+  al invocar el use case, no al colectar; para emitir se colecta con Turbine y se comprueba `subscriptionCount`
+  antes (flujo sin replay). Los datos de los tests de orden hacen que solo un criterio explique el resultado.
 
 ## Tests de UI Compose
 
@@ -182,12 +187,18 @@ cubiertas que en la línea base. El denominador creció 6 instrucciones por el c
 (`getFormattedPopularity()` y los `Locale.US`). JaCoCo trunca los porcentajes: 14.115 / 23.625 = 59,7 % se
 muestra como 59 %.
 
-Última medición (5-dic-2026, rama `test/pyramid-unit-viewmodels`, 492 tests): **62 % de instrucciones** (8.907 de
+Medición del 5-dic-2026 (rama `test/pyramid-unit-viewmodels`, 492 tests): **62 % de instrucciones** (8.907 de
 23.672 sin cubrir) y **46 % de ramas** (1.061 de 1.998 sin cubrir). Son 650 instrucciones y 29 ramas más cubiertas
 que el 29-nov (14.765 y 937 cubiertas; entonces 14.115 y 908) y 2.030 instrucciones y 141 ramas más que la línea
 base. El denominador creció 47 instrucciones y 8 ramas por el código de producción nuevo de la rama (`retry()`, la
 cancelación de la carga anterior, la validación sobre la query recortada y el cableado del botón de
 `GenresFragment`). JaCoCo trunca: 937 / 1.998 = 46,9 % se muestra como 46 %.
+
+Última medición (11-dic-2026, rama `test/pyramid-unit-viewmodels-followup`, 509 tests): **62 % de instrucciones**
+(8.907 de 23.672 sin cubrir) y **46 % de ramas** (1.061 de 1.998 sin cubrir), las mismas cifras que el 5-dic. La
+rama solo cambió comentarios de producción y los 17 tests nuevos (use cases de Detalle y Videos, y una
+caracterización de Populares) no mueven el reporte: esos use cases ya estaban al 100 %. Su aporte es de
+verificación: cada test se vio fallar con una mutación dirigida a su propósito.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -260,7 +271,9 @@ Cómo leer el reporte:
   vacía, `GenresViewModel` emite `Success(emptyList())` y no selecciona ningún género; `onGenreSelected()` fija el
   género aunque la carga haya fallado y no haya selección previa; `observeIsFavorite()` no reinicia
   `isFavoriteState` al cambiar de película, así que conserva el valor de la anterior hasta la primera emisión (con
-  Room esa ventana es real: un `toggleFavorite()` dentro de ella decidiría con el valor equivocado).
+  Room esa ventana es real: un `toggleFavorite()` dentro de ella decidiría con el valor equivocado);
+  `MainViewModel.getPopularMovies()` con una lista vacía emite `Success(vacío)` y no `Empty` (hoy solo la
+  búsqueda emite `Empty`).
 - **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
 - **`PopularMoviesRepositoryImpl` y Apollo:** Apollo 4 entrega los errores de red y HTTP en `response.exception`, y
   esa vía ya está probada (tres tests; si se borra `response.exception?.let { throw it }` fallan los tres). El

@@ -24,8 +24,8 @@ class VideosViewModel @Inject constructor(
     private var loadJob: Job? = null
 
     fun loadVideos(movieId: Int) {
-        // Una carga nueva cancela la anterior: el flow del repositorio no termina por sí solo,
-        // y sin cancelar se acumulan collectors que pueden pisar el estado con datos viejos
+        // Una carga nueva cancela la anterior: así la respuesta tardía de una película
+        // anterior no pisa el estado de la actual
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             getMovieVideosUseCase(movieId).collect { resource ->
