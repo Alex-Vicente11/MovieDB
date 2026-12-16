@@ -1,4 +1,3 @@
-
 package com.alexvicente.moviedb.testutil.factories
 
 import com.alexvicente.moviedb.core.data.util.Resource
@@ -23,9 +22,6 @@ object ResourceFactory {
 
     fun notFoundError(): Resource<List<Movie>> =
         Resource.Error(Constants.ERROR_NOT_FOUND)
-
-    fun serverError(code: Int): Resource<List<Movie>> =
-        Resource.Error(Constants.ERROR_SERVER)
 
     fun unknownError(message: String = Constants.ERROR_UNKNOWN): Resource<List<Movie>> =
         Resource.Error(message)
