@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * La API y el DAO son mockk estrictos (sin relaxed): una llamada sin stub lanza MockKException,
@@ -258,5 +259,28 @@ class VideosRepositoryImplTest {
         }
 
         coVerify(exactly = 1) { dao.insertVideos(any()) }
+    }
+
+    // Tests: cancelacion (caracterizacion de un defecto conocido)
+
+    @Test
+    fun whenApiIsCancelled_cancellationIsSwallowedAndEmittedAsError() = runTest {
+        // Given - el catch generico atrapa CancellationException y la emite como Error
+        coEvery { dao.getVideosByMovieId(movieId) } returns emptyList()
+        coEvery { api.getMovieVideos(movieId, any()) } throws CancellationException("cancelled")
+
+        // When / Then
+        repository.getMovieVideos(movieId).test {
+            awaitLoading()
+            assertThat(awaitItem()).isEqualTo(
+                Resource.Error<List<Video>>(
+                    message = Constants.ERROR_UNKNOWN,
+                    error = AppError.Unknown(Constants.ERROR_UNKNOWN)
+                )
+            )
+            awaitComplete()
+        }
+
+        coVerify(exactly = 0) { dao.insertVideos(any()) }
     }
 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * El DAO es un mockk estricto (sin relaxed): una llamada sin stub lanza MockKException,
@@ -214,5 +215,42 @@ class FavoritesRepositoryImplTest {
             )
         )
         coVerify(exactly = 1) { dao.removeFavorite(550) }
+    }
+
+    // Cancelacion (caracterizacion de un defecto conocido)
+    // El catch generico atrapa CancellationException y la devuelve como Resource.Error.
+
+    @Test
+    fun whenAddIsCancelled_cancellationIsSwallowedAndReturnedAsError() = runTest {
+        // Given
+        coEvery { dao.addFavorite(any()) } throws CancellationException("cancelled")
+
+        // When
+        val result = repository.addFavoriteRepo(MovieFactory.createMovie())
+
+        // Then
+        assertThat(result).isEqualTo(
+            Resource.Error<Unit>(
+                message = Constants.ERROR_UNKNOWN,
+                error = AppError.Unknown(Constants.ERROR_UNKNOWN)
+            )
+        )
+    }
+
+    @Test
+    fun whenRemoveIsCancelled_cancellationIsSwallowedAndReturnedAsError() = runTest {
+        // Given
+        coEvery { dao.removeFavorite(550) } throws CancellationException("cancelled")
+
+        // When
+        val result = repository.removeFavoriteRepo(550)
+
+        // Then
+        assertThat(result).isEqualTo(
+            Resource.Error<Unit>(
+                message = Constants.ERROR_UNKNOWN,
+                error = AppError.Unknown(Constants.ERROR_UNKNOWN)
+            )
+        )
     }
 }

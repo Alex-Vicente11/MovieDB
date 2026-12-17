@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 
 class PopularMoviesRepositoryImplTest {
@@ -455,5 +456,32 @@ class PopularMoviesRepositoryImplTest {
         }
 
         coVerify(exactly = 1) { apolloClient.query(PopularMoviesQuery(page = 1)) }
+    }
+
+    // Tests: cancelacion (caracterizacion de un defecto conocido)
+    // El catch generico atrapa CancellationException y la trata como un fallo de red mas.
+
+    @Test
+    fun whenCacheEmptyAndApiIsCancelled_cancellationIsSwallowedAndEmittedAsError() = runTest {
+        setupEmptyCache()
+        coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Error desconocido. Intenta de nuevo.") }
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun whenCacheAvailableAndApiIsCancelled_cancellationIsSwallowedSilently() = runTest {
+        setupExpiredCache(size = 3)
+        coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies).hasSize(3) }
+            awaitComplete()
+        }
     }
 }
