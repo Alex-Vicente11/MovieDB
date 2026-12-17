@@ -458,30 +458,29 @@ class PopularMoviesRepositoryImplTest {
         coVerify(exactly = 1) { apolloClient.query(PopularMoviesQuery(page = 1)) }
     }
 
-    // Tests: cancelacion (caracterizacion de un defecto conocido)
-    // El catch generico atrapa CancellationException y la trata como un fallo de red mas.
+    // Tests: cancelacion
+    // CancellationException debe propagarse al colector, tambien cuando ya se emitio la cache.
 
     @Test
-    fun whenCacheEmptyAndApiIsCancelled_cancellationIsSwallowedAndEmittedAsError() = runTest {
+    fun whenCacheEmptyAndApiIsCancelled_cancellationIsPropagated() = runTest {
         setupEmptyCache()
         coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
 
         repository.getPopularMovies().test {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("Error desconocido. Intenta de nuevo.") }
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
     }
 
     @Test
-    fun whenCacheAvailableAndApiIsCancelled_cancellationIsSwallowedSilently() = runTest {
+    fun whenCacheAvailableAndApiIsCancelled_cancellationIsPropagatedAfterTheCache() = runTest {
         setupExpiredCache(size = 3)
         coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
 
         repository.getPopularMovies().test {
             awaitLoading()
             awaitSuccess { movies -> assertThat(movies).hasSize(3) }
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
     }
 }

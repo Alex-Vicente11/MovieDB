@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val CACHE_TIMEOUT_MS = 30 * 60 * 1000L
 
@@ -40,6 +41,8 @@ class MovieDetailsRepositoryImpl @Inject constructor(
             val movieDetails = api.getMovieDetails(movieId = movieId).toDomain()
             movieDetailsDao.insertMovieDetails(movieDetails.toEntity())
             emit(Resource.Success(movieDetails))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (cached != null) {
                 emit(Resource.Success(cached.toDomain()))

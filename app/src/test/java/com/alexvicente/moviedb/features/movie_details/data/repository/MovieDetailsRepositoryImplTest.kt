@@ -202,30 +202,28 @@ class MovieDetailsRepositoryImplTest {
         }
     }
 
-    // Tests: cancelacion (caracterizacion de un defecto conocido)
-    // El catch generico atrapa CancellationException y la trata como un fallo de red mas.
+    // Tests: cancelacion
+    // CancellationException debe propagarse al colector: ni como Error ni como cache vieja.
 
     @Test
-    fun whenApiIsCancelledAndNoCache_cancellationIsSwallowedAndEmittedAsError() = runTest {
+    fun whenApiIsCancelledAndNoCache_cancellationIsPropagated() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns null
         coEvery { api.getMovieDetails(movieId, any()) } throws CancellationException("cancelled")
 
         repository.getMovieDetails(movieId).test {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("Error desconocido. Intenta de nuevo.") }
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
     }
 
     @Test
-    fun whenApiIsCancelledAndCacheIsExpired_cancellationIsSwallowedAndEmitsStaleCache() = runTest {
+    fun whenApiIsCancelledAndCacheIsExpired_cancellationIsPropagatedWithoutEmittingStaleCache() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns createCachedEntity(cachedAt = expiredCacheTime)
         coEvery { api.getMovieDetails(movieId, any()) } throws CancellationException("cancelled")
 
         repository.getMovieDetails(movieId).test {
             awaitLoading()
-            awaitSuccess { details -> assertThat(details.title).isEqualTo("Cached Inception") }
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
     }
 }

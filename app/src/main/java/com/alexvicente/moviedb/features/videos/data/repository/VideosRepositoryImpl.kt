@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 class VideosRepositoryImpl @Inject constructor(
     private val api: VideosApi,
@@ -35,6 +36,8 @@ class VideosRepositoryImpl @Inject constructor(
             val videos = api.getMovieVideos(movieId = movieId).results.toDomainVideos()
             videosDao.insertVideos(videos.toEntity(movieId))
             emit(Resource.Success(videos))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val error = ErrorMapper.map(e)
             emit(Resource.Error(error.toUserMessage(), error = error))

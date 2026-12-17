@@ -261,24 +261,18 @@ class VideosRepositoryImplTest {
         coVerify(exactly = 1) { dao.insertVideos(any()) }
     }
 
-    // Tests: cancelacion (caracterizacion de un defecto conocido)
+    // Tests: cancelacion
 
     @Test
-    fun whenApiIsCancelled_cancellationIsSwallowedAndEmittedAsError() = runTest {
-        // Given - el catch generico atrapa CancellationException y la emite como Error
+    fun whenApiIsCancelled_cancellationIsPropagatedToTheCollector() = runTest {
+        // Given - el catch relanza CancellationException en lugar de emitirla como Error
         coEvery { dao.getVideosByMovieId(movieId) } returns emptyList()
         coEvery { api.getMovieVideos(movieId, any()) } throws CancellationException("cancelled")
 
         // When / Then
         repository.getMovieVideos(movieId).test {
             awaitLoading()
-            assertThat(awaitItem()).isEqualTo(
-                Resource.Error<List<Video>>(
-                    message = Constants.ERROR_UNKNOWN,
-                    error = AppError.Unknown(Constants.ERROR_UNKNOWN)
-                )
-            )
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
 
         coVerify(exactly = 0) { dao.insertVideos(any()) }

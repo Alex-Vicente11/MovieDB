@@ -217,40 +217,30 @@ class FavoritesRepositoryImplTest {
         coVerify(exactly = 1) { dao.removeFavorite(550) }
     }
 
-    // Cancelacion (caracterizacion de un defecto conocido)
-    // El catch generico atrapa CancellationException y la devuelve como Resource.Error.
+    // Cancelacion: debe propagarse, no convertirse en Resource.Error.
+    // Si se quita el catch de CancellationException, el catch generico la atrapa y devuelve Error.
 
     @Test
-    fun whenAddIsCancelled_cancellationIsSwallowedAndReturnedAsError() = runTest {
+    fun whenAddIsCancelled_cancellationIsRethrown() = runTest {
         // Given
         coEvery { dao.addFavorite(any()) } throws CancellationException("cancelled")
 
         // When
-        val result = repository.addFavoriteRepo(MovieFactory.createMovie())
+        val outcome = runCatching { repository.addFavoriteRepo(MovieFactory.createMovie()) }
 
         // Then
-        assertThat(result).isEqualTo(
-            Resource.Error<Unit>(
-                message = Constants.ERROR_UNKNOWN,
-                error = AppError.Unknown(Constants.ERROR_UNKNOWN)
-            )
-        )
+        assertThat(outcome.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
     }
 
     @Test
-    fun whenRemoveIsCancelled_cancellationIsSwallowedAndReturnedAsError() = runTest {
+    fun whenRemoveIsCancelled_cancellationIsRethrown() = runTest {
         // Given
         coEvery { dao.removeFavorite(550) } throws CancellationException("cancelled")
 
         // When
-        val result = repository.removeFavoriteRepo(550)
+        val outcome = runCatching { repository.removeFavoriteRepo(550) }
 
         // Then
-        assertThat(result).isEqualTo(
-            Resource.Error<Unit>(
-                message = Constants.ERROR_UNKNOWN,
-                error = AppError.Unknown(Constants.ERROR_UNKNOWN)
-            )
-        )
+        assertThat(outcome.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
     }
 }

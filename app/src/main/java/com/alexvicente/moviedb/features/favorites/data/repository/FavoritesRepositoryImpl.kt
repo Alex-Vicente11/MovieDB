@@ -12,6 +12,7 @@ import com.alexvicente.moviedb.features.favorites.domain.repository.FavoritesRep
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 class FavoritesRepositoryImpl @Inject constructor(
     private val favoritesDao: FavoritesDao
@@ -28,6 +29,8 @@ class FavoritesRepositoryImpl @Inject constructor(
     override suspend fun addFavoriteRepo(movie: Movie): Resource<Unit> = try {
         favoritesDao.addFavorite(movie.toFavoriteEntity())
         Resource.Success(Unit)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         val error = ErrorMapper.map(e)
         Resource.Error(message = error.toUserMessage(), error = error)
@@ -36,6 +39,8 @@ class FavoritesRepositoryImpl @Inject constructor(
     override suspend fun removeFavoriteRepo(movieId: Int): Resource<Unit> = try {
         favoritesDao.removeFavorite(movieId)
         Resource.Success(Unit)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         val error = ErrorMapper.map(e)
         Resource.Error(message = error.toUserMessage(), error = error)
