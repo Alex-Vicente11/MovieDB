@@ -15,7 +15,9 @@ import org.junit.Test
  * el stub no coincide y el test falla.
  *
  * Queda fuera de este archivo: la logica de paginacion y los errores de carga (los cubre
- * MoviesByGenrePagingSourceTest) y los valores de PagingConfig, que asSnapshot no distingue.
+ * MoviesByGenrePagingSourceTest) y los valores validos de PagingConfig: con prefetchDistance = 6,
+ * pageSize = 1 o enablePlaceholders = true estos tests siguen en verde. Solo la combinacion
+ * invalida prefetchDistance = 0 sin placeholders falla, porque la rechaza el propio Paging.
  */
 class MoviesByGenreRepositoryImplTest {
 
