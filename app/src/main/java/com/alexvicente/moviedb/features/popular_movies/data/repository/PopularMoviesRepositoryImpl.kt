@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import com.alexvicente.moviedb.core.data.mapper.ApolloMovieMapper
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val CACHE_TIMEOUT_MS = 30 * 60 * 1000L
 
@@ -65,6 +66,8 @@ class PopularMoviesRepositoryImpl @Inject constructor(
             movieDao.replacePopularMovies(domainMovies.map { it.toEntity(isPopular = true) })
             emit(Resource.Success(domainMovies))
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val error = ErrorMapper.map(e)
             if (cachedMovies.isEmpty()) {

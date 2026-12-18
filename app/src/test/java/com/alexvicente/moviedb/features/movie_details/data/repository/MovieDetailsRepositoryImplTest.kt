@@ -13,11 +13,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Before
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import app.cash.turbine.test
 
 class MovieDetailsRepositoryImplTest {
@@ -168,7 +170,7 @@ class MovieDetailsRepositoryImplTest {
     fun whenNoCacheAnd404_emitsNotFoundError() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns null
         coEvery { api.getMovieDetails(movieId, any()) } throws HttpException(
-            Response.error<Any>(404, okhttp3.ResponseBody.create(null, ""))
+            Response.error<Any>(404, "".toResponseBody())
         )
 
         repository.getMovieDetails(movieId).test {
@@ -199,5 +201,77 @@ class MovieDetailsRepositoryImplTest {
             }
             awaitComplete()
         }
+    }
+
+    // Tests: cancelacion
+    // CancellationException debe propagarse al colector: ni como Error ni como cache vieja.
+
+    @Test
+    fun whenApiIsCancelledAndNoCache_cancellationIsPropagated() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns null
+        coEvery { api.getMovieDetails(movieId, any()) } throws CancellationException("cancelled")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
+        }
+    }
+
+    @Test
+    fun whenApiIsCancelledAndCacheIsExpired_cancellationIsPropagatedWithoutEmittingStaleCache() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns createCachedEntity(cachedAt = expiredCacheTime)
+        coEvery { api.getMovieDetails(movieId, any()) } throws CancellationException("cancelled")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
+        }
+    }
+
+    // Tests: cache ilegible (genres_json corrupto)
+    // Una cache ilegible cuenta como ausente: se pide la red y nunca se emite dato corrupto.
+
+    @Test
+    fun whenValidCacheIsUnreadable_itIsTreatedAsAbsentAndTheApiIsCalled() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = recentCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitSuccess { details -> assertThat(details.title).isEqualTo("Fresh Inception") }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 1) { api.getMovieDetails(movieId, any()) }
+    }
+
+    @Test
+    fun whenExpiredCacheIsUnreadableAndApiFails_emitsConnectionErrorInsteadOfCorruptData() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = expiredCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } throws IOException("No connection")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Sin conexión. Verifica tu internet.") }
+            awaitComplete()
+        }
+    }
+
+    // Con la cache ilegible y la red disponible se usa el dato fresco y se sobrescribe la fila corrupta.
+    @Test
+    fun whenExpiredCacheIsUnreadableAndApiSucceeds_freshDataIsUsedAndSaved() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = expiredCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitSuccess { details -> assertThat(details.title).isEqualTo("Fresh Inception") }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 1) { mockDao.insertMovieDetails(any()) }
     }
 }

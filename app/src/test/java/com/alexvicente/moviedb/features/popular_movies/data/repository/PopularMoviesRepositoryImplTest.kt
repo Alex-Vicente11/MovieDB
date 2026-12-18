@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 
 class PopularMoviesRepositoryImplTest {
@@ -455,5 +456,31 @@ class PopularMoviesRepositoryImplTest {
         }
 
         coVerify(exactly = 1) { apolloClient.query(PopularMoviesQuery(page = 1)) }
+    }
+
+    // Tests: cancelacion
+    // CancellationException debe propagarse al colector, tambien cuando ya se emitio la cache.
+
+    @Test
+    fun whenCacheEmptyAndApiIsCancelled_cancellationIsPropagated() = runTest {
+        setupEmptyCache()
+        coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
+        }
+    }
+
+    @Test
+    fun whenCacheAvailableAndApiIsCancelled_cancellationIsPropagatedAfterTheCache() = runTest {
+        setupExpiredCache(size = 3)
+        coEvery { mockApolloCall.execute() } throws CancellationException("cancelled")
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies).hasSize(3) }
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
+        }
     }
 }
