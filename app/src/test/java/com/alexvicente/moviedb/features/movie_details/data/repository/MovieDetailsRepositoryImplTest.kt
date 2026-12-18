@@ -9,10 +9,12 @@ import com.alexvicente.moviedb.testutil.extensions.awaitError
 import com.alexvicente.moviedb.testutil.extensions.awaitLoading
 import com.alexvicente.moviedb.testutil.extensions.awaitSuccess
 import com.google.common.truth.Truth.assertThat
+import com.google.gson.JsonParseException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Before
 import org.junit.Test
 import retrofit2.HttpException
@@ -169,7 +171,7 @@ class MovieDetailsRepositoryImplTest {
     fun whenNoCacheAnd404_emitsNotFoundError() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns null
         coEvery { api.getMovieDetails(movieId, any()) } throws HttpException(
-            Response.error<Any>(404, okhttp3.ResponseBody.create(null, ""))
+            Response.error<Any>(404, "".toResponseBody())
         )
 
         repository.getMovieDetails(movieId).test {
@@ -225,5 +227,50 @@ class MovieDetailsRepositoryImplTest {
             awaitLoading()
             assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
+    }
+
+    // Tests: cache ilegible (genres_json corrupto)
+    // Caracterizacion de un defecto conocido: toDomain() lanza JsonParseException y llega al colector.
+
+    @Test
+    fun whenValidCacheIsUnreadable_jsonErrorReachesTheCollector() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = recentCacheTime).copy(genresJson = "esto no es json")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).isInstanceOf(JsonParseException::class.java)
+        }
+
+        coVerify(exactly = 0) { api.getMovieDetails(any(), any()) }
+    }
+
+    @Test
+    fun whenExpiredCacheIsUnreadableAndApiFails_jsonErrorReachesTheCollector() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = expiredCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } throws IOException("No connection")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).isInstanceOf(JsonParseException::class.java)
+        }
+    }
+
+    // No es un defecto: debe seguir en verde despues del arreglo. Con la cache ilegible y la red
+    // disponible se usa el dato fresco y se sobrescribe la fila corrupta.
+    @Test
+    fun whenExpiredCacheIsUnreadableAndApiSucceeds_freshDataIsUsedAndSaved() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = expiredCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitSuccess { details -> assertThat(details.title).isEqualTo("Fresh Inception") }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 1) { mockDao.insertMovieDetails(any()) }
     }
 }
