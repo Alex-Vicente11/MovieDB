@@ -9,7 +9,6 @@ import com.alexvicente.moviedb.testutil.extensions.awaitError
 import com.alexvicente.moviedb.testutil.extensions.awaitLoading
 import com.alexvicente.moviedb.testutil.extensions.awaitSuccess
 import com.google.common.truth.Truth.assertThat
-import com.google.gson.JsonParseException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -230,35 +229,37 @@ class MovieDetailsRepositoryImplTest {
     }
 
     // Tests: cache ilegible (genres_json corrupto)
-    // Caracterizacion de un defecto conocido: toDomain() lanza JsonParseException y llega al colector.
+    // Una cache ilegible cuenta como ausente: se pide la red y nunca se emite dato corrupto.
 
     @Test
-    fun whenValidCacheIsUnreadable_jsonErrorReachesTheCollector() = runTest {
+    fun whenValidCacheIsUnreadable_itIsTreatedAsAbsentAndTheApiIsCalled() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns
                 createCachedEntity(cachedAt = recentCacheTime).copy(genresJson = "esto no es json")
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
 
         repository.getMovieDetails(movieId).test {
             awaitLoading()
-            assertThat(awaitError()).isInstanceOf(JsonParseException::class.java)
+            awaitSuccess { details -> assertThat(details.title).isEqualTo("Fresh Inception") }
+            awaitComplete()
         }
 
-        coVerify(exactly = 0) { api.getMovieDetails(any(), any()) }
+        coVerify(exactly = 1) { api.getMovieDetails(movieId, any()) }
     }
 
     @Test
-    fun whenExpiredCacheIsUnreadableAndApiFails_jsonErrorReachesTheCollector() = runTest {
+    fun whenExpiredCacheIsUnreadableAndApiFails_emitsConnectionErrorInsteadOfCorruptData() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns
                 createCachedEntity(cachedAt = expiredCacheTime).copy(genresJson = "esto no es json")
         coEvery { api.getMovieDetails(movieId, any()) } throws IOException("No connection")
 
         repository.getMovieDetails(movieId).test {
             awaitLoading()
-            assertThat(awaitError()).isInstanceOf(JsonParseException::class.java)
+            awaitError { message -> assertThat(message).isEqualTo("Sin conexión. Verifica tu internet.") }
+            awaitComplete()
         }
     }
 
-    // No es un defecto: debe seguir en verde despues del arreglo. Con la cache ilegible y la red
-    // disponible se usa el dato fresco y se sobrescribe la fila corrupta.
+    // Con la cache ilegible y la red disponible se usa el dato fresco y se sobrescribe la fila corrupta.
     @Test
     fun whenExpiredCacheIsUnreadableAndApiSucceeds_freshDataIsUsedAndSaved() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns

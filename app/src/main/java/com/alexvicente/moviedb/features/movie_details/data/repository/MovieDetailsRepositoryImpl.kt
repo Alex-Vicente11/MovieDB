@@ -1,6 +1,7 @@
 package com.alexvicente.moviedb.features.movie_details.data.repository
 
 import com.alexvicente.moviedb.core.data.local.dao.MovieDetailsDao
+import com.alexvicente.moviedb.core.data.local.entity.MovieDetailsEntity
 import com.alexvicente.moviedb.core.data.local.mapper.toDomain
 import com.alexvicente.moviedb.core.data.local.mapper.toEntity
 import com.alexvicente.moviedb.core.data.mapper.MovieMapper.toDomain
@@ -10,6 +11,7 @@ import com.alexvicente.moviedb.core.data.util.toUserMessage
 import com.alexvicente.moviedb.features.movie_details.data.remote.api.MovieDetailsApi
 import com.alexvicente.moviedb.features.movie_details.domain.model.MovieDetails
 import com.alexvicente.moviedb.features.movie_details.domain.repository.MovieDetailsRepository
+import com.google.gson.JsonParseException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -18,6 +20,14 @@ import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val CACHE_TIMEOUT_MS = 30 * 60 * 1000L
+
+// toDomain() lanza JsonParseException si genres_json esta corrupto
+private fun MovieDetailsEntity.toDomainOrNull(): MovieDetails? =
+    try {
+        toDomain()
+    } catch (e: JsonParseException) {
+        null
+    }
 
 class MovieDetailsRepositoryImpl @Inject constructor(
     private val api: MovieDetailsApi,
@@ -28,12 +38,14 @@ class MovieDetailsRepositoryImpl @Inject constructor(
 
         emit(Resource.Loading())
 
-        val cached = movieDetailsDao.getMovieDetails(movieId)
-        val isCacheValid = cached != null &&
-                (System.currentTimeMillis() - cached.cachedAt < CACHE_TIMEOUT_MS)
+        val cachedEntity = movieDetailsDao.getMovieDetails(movieId)
+        // Una cache ilegible cuenta como ausente: se pide la red y nunca se emite dato corrupto
+        val cached = cachedEntity?.toDomainOrNull()
+        val isCacheValid = cachedEntity != null && cached != null &&
+                (System.currentTimeMillis() - cachedEntity.cachedAt < CACHE_TIMEOUT_MS)
 
         if (isCacheValid) {
-            emit(Resource.Success(cached.toDomain()))
+            emit(Resource.Success(cached))
             return@flow
         }
 
@@ -45,7 +57,7 @@ class MovieDetailsRepositoryImpl @Inject constructor(
             throw e
         } catch (e: Exception) {
             if (cached != null) {
-                emit(Resource.Success(cached.toDomain()))
+                emit(Resource.Success(cached))
             } else {
                 val error = ErrorMapper.map(e)
                 emit(Resource.Error(error.toUserMessage(), error = error))
