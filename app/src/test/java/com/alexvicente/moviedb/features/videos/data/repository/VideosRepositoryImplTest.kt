@@ -119,7 +119,7 @@ class VideosRepositoryImplTest {
     @Test
     fun whenCacheHasVideos_emitsThemInDaoOrderWithoutCallingApi() = runTest {
         // Given - ids fuera de orden alfabetico: el orden lo decide el DAO.
-        // cachedAt = 0L (1970): caracterizacion, la cache de videos nunca caduca ni se refresca
+        // Caracterización: con cachedAt = 0L (1970) la cache de videos no caduca ni se refresca
         coEvery { dao.getVideosByMovieId(movieId) } returns listOf(
             entity(id = "b", key = "kb", name = "Teaser", official = false, type = Video.TYPE_TEASER, size = 720),
             entity(id = "a", key = "ka", name = "Trailer")
@@ -196,7 +196,8 @@ class VideosRepositoryImplTest {
 
     @Test
     fun whenApiReturnsNoVideos_emitsSuccessWithEmptyList() = runTest {
-        // Given - caracterizacion: una lista vacia es un resultado valido, no un error
+        // Given
+        // Caracterización: una lista vacia es un resultado valido, no un error
         coEvery { dao.getVideosByMovieId(movieId) } returns emptyList()
         coEvery { api.getMovieVideos(movieId, any()) } returns response()
         coEvery { dao.insertVideos(any()) } just Runs
@@ -238,7 +239,8 @@ class VideosRepositoryImplTest {
 
     @Test
     fun whenInsertFailsAfterApiSucceeds_emitsErrorEvenThoughTheApiResponded() = runTest {
-        // Given - caracterizacion: insertVideos esta dentro del try, asi que un fallo al guardar
+        // Given
+        // Caracterización: insertVideos esta dentro del try, asi que un fallo al guardar
         // descarta la respuesta correcta de la API y se emite Error
         coEvery { dao.getVideosByMovieId(movieId) } returns emptyList()
         coEvery { api.getMovieVideos(movieId, any()) } returns response(
