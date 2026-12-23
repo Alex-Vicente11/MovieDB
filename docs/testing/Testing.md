@@ -275,6 +275,12 @@ Cómo leer el reporte:
   - En `GenresViewModel.loadGenres`, la rama `Resource.Loading` deja el estado en `Loading`, que ya es el inicial:
     no tiene test porque ningún test podría distinguirla (por el mismo motivo, la comprobación de `Resource.Error`
     queda con una rama parcial).
+  - En `PopularMoviesRepositoryImpl`, el respaldo `?: "Error GraphQL desconocido"` es inalcanzable: `hasErrors()`
+    implica al menos un error y en Apollo 4.2.0 `Error.message` no es nulo. El `?:` se queda porque hace falta para
+    compilar.
+  - En la misma clase, `isCacheValid && cachedMovies.isNotEmpty()` queda con una rama parcial: una caché vigente sin
+    películas es un caso defensivo. La fecha es un `MAX` sobre las mismas filas populares, así que solo se da si la
+    tabla cambia entre las dos lecturas.
 - **Si cambias las exclusiones,** borra `app\build\reports\jacoco` antes de regenerar: el reporte no limpia
   las carpetas de paquetes que dejaron de incluirse.
 
@@ -311,9 +317,16 @@ Cómo leer el reporte:
 - **Fallo de `insert` tras una respuesta correcta:** en `VideosRepositoryImpl` el guardado está dentro del `try`, así
   que un fallo al guardar descarta la respuesta de la API y emite `Error` (caracterizado con un test). Separar el
   guardado queda pendiente.
+- **Lista vacía en `VideosRepositoryImpl`:** si la API no devuelve videos se emite `Success` vacío (caracterizado con un
+  test). Como no se guarda ninguna fila, la caché sigue vacía y cada visita vuelve a consultar la red.
 - **Caché de Detalle con JSON de otra forma:** un `genres_json` ilegible ya cuenta como caché ausente, pero uno que
   parsea con otra forma (por ejemplo `[{"foo":1}]`) entrega géneros con nombre nulo sin avisar, porque Gson no pasa
   por el constructor de Kotlin. Sin test ni arreglo.
+- **Caché de Detalle bajo R8:** `genres_json` se escribe con `gson.toJson` sobre `Genre`, que no lleva
+  `@SerializedName`. En release, R8 renombra la clase y sus campos (`Genre` → `f3.a`, `id` → `a`, `name` → `b`,
+  comprobado en `mapping.txt`), así que las claves del JSON dependen de cada compilación. No se ha comprobado que una
+  compilación lea mal la caché de otra. El riesgo no termina con el TTL de 30 minutos: si la red falla, se usa la
+  caché vencida. Se trata en la rama `fix/genres-json-cache`.
 - **`PagingConfig` de `MoviesByGenreRepositoryImpl`:** `asSnapshot` no distingue sus valores. Con
   `prefetchDistance = 6`, `pageSize = 1` o `enablePlaceholders = true` los tests siguen en verde; solo
   `prefetchDistance = 0` sin placeholders falla, porque Paging rechaza esa combinación.
@@ -324,4 +337,3 @@ Cómo leer el reporte:
   `AuthInterceptor` y `NetworkModule` (integración).
 - **`GenresFragment`:** el botón "Reintentar" recarga los géneros si fallaron (`GenresViewModel.retry()`) y, si no,
   reintenta las películas. Solo está verificado a mano; falta un test instrumentado.
-- **`ResourceFactory.serverError(code)`** ignora `code` y siempre devuelve `Constants.ERROR_SERVER`.
