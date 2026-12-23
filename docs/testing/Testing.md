@@ -210,7 +210,7 @@ caracterización de Populares) no mueven el reporte. Su aporte es de verificaci�
 una mutación dirigida a su propósito. El 100 % de JaCoCo en `GetMovieVideosUseCase` no incluía el cuerpo de
 `map`; su verificación es por mutación.
 
-Última medición (18-dic-2026, rama `test/pyramid-unit-repositories`, 540 tests): **64 % de instrucciones** (8.465
+Medición del 18-dic-2026 (rama `test/pyramid-unit-repositories`, 540 tests): **64 % de instrucciones** (8.465
 de 23.705 sin cubrir) y **47 % de ramas** (1.057 de 2.002 sin cubrir). Son 475 instrucciones y 8 ramas más
 cubiertas que el 11-dic (15.240 y 945 cubiertas; entonces 14.765 y 937). De esas instrucciones, 405 son los
 repositorios de Favoritos, Videos y Géneros, que pasan del 0 % al 100 %; el resto no se desglosó. El
@@ -218,6 +218,12 @@ denominador creció 33 instrucciones y 4 ramas por el código de producción nue
 relanza `CancellationException` en cuatro repositorios y la lectura segura de la caché de
 `MovieDetailsRepositoryImpl`). JaCoCo trunca: 15.240 / 23.705 = 64,3 % se muestra como 64 %, y 945 / 2.002 =
 47,2 % como 47 %.
+
+Última medición (23-dic-2026, rama `refactor/cleanup-dead-code`, 540 tests): **64 % de instrucciones** (8.337 de
+23.577 sin cubrir) y **47 % de ramas** (1.037 de 1.982 sin cubrir). Lo cubierto no cambia (15.240 y 945): la rama
+borró 128 instrucciones y 20 ramas de código muerto que ningún test ejecutaba (`Converters`, `Genre.toDomain()` de
+`ApolloMovieMapper` y `PopularMoviesApi`). No es una mejora de los tests: solo baja el denominador. JaCoCo trunca:
+15.240 / 23.577 = 64,6 % se muestra como 64 %, y 945 / 1.982 = 47,7 % como 47 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -249,7 +255,7 @@ Cómo leer el reporte:
   ramas, y de `GenresViewModel` solo queda sin cubrir la rama `Resource.Loading` de `loadGenres` (y la rama parcial
   de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `core.data.local.mapper`, `movie_details.domain.model` y
-  `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 95 % y
+  `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 99 % y
   83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
   son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
@@ -293,9 +299,9 @@ Cómo leer el reporte:
 - **BOM de Compose:** el catálogo declara `2025.04.01` (Compose 1.8.0), pero Gradle resuelve Compose 1.10.0
   en `androidTest`. Revisar quién arrastra esa versión al migrar Kotlin, AGP y el BOM.
 - **Tests de `Route` con Hilt** para las pantallas Compose de Series.
-- **Código muerto detectado:** `Converters.kt` (registrado con `@TypeConverters` en `AppDatabase`, pero ninguna
-  entidad lo usa y el código que genera Room no lo referencia) y `PopularMoviesQuery.Genre.toDomain()` en
-  `ApolloMovieMapper` (sin usos). Se borran en una rama de limpieza, porque tocan `src/main`.
+- **Código sin usos en producción:** a `List<PopularMovie>.toDomain()` de `ApolloMovieMapper` solo lo llaman dos tests
+  (el repositorio usa `map`), y `PopularMovies.graphql` pide `genres` aunque el mapper no los usa. Quitarlos cambia
+  tests y, en el segundo caso, también las clases que genera Apollo.
 - **Decisiones sobre comportamientos fijados** (marcados con `// Caracterización:` en los tests):
   `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
   vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
