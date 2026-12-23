@@ -45,8 +45,8 @@ data class MovieDetailsEntity(
     @ColumnInfo(name = "revenue")
     val revenue: Long?,
 
-    // genres se serializa a JSON mediante Converters.kt
-    // Room no soporta List<Genere> directamente
+    // Los géneros se guardan como JSON: los convierte el mapper (toEntity/toDomain), no Room
+    // Room no soporta List<Genre> directamente
     @ColumnInfo(name = "genres_json")
     val genresJson: String,
 
