@@ -2,7 +2,6 @@ package com.alexvicente.moviedb.core.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
-import androidx.room.TypeConverters
 import com.alexvicente.moviedb.core.data.local.dao.FavoritesDao
 import com.alexvicente.moviedb.core.data.local.dao.MovieDao
 import com.alexvicente.moviedb.core.data.local.dao.MovieDetailsDao
@@ -22,7 +21,7 @@ import com.alexvicente.moviedb.core.data.local.entity.VideoEntity
     version = 1,
     exportSchema = false
 )
-@TypeConverters(Converters::class)
+
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun movieDao(): MovieDao
