@@ -127,6 +127,16 @@ class MovieEntityMapperTest {
         assertThat(detailsEntity("null").toDomain().genres).isEmpty()
     }
 
+    // Caracterización: en release R8 renombra los campos de Genre y el JSON se guarda con otras claves.
+    // Gson no lanza: crea el Genre sin pasar por el constructor y deja nulo un nombre declarado no nulo.
+    @Test
+    fun whenGenresJsonHasObfuscatedKeys_genreHasZeroIdAndNullName() {
+        val genre = detailsEntity("""[{"a":878,"b":"Science Fiction"}]""").toDomain().genres.single()
+
+        assertThat(genre.id).isEqualTo(0)
+        assertThat(genre.name).isNull()
+    }
+
     @Test
     fun whenDetailsEntityIsMapped_scalarFieldsAreKept() {
         val details = detailsEntity("[]").toDomain()

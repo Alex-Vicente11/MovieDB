@@ -274,4 +274,25 @@ class MovieDetailsRepositoryImplTest {
 
         coVerify(exactly = 1) { mockDao.insertMovieDetails(any()) }
     }
+
+    // Caracterización: con las claves que deja R8 el JSON parsea sin error, asi que la cache cuenta como
+    // legible y se emiten generos sin id ni nombre en lugar de pedir la red.
+    @Test
+    fun whenValidCacheHasObfuscatedKeys_genresWithoutDataAreEmittedWithoutCallingTheApi() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = recentCacheTime)
+                    .copy(genresJson = """[{"a":878,"b":"Science Fiction"}]""")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitSuccess { details ->
+                assertThat(details.title).isEqualTo("Cached Inception")
+                assertThat(details.genres.single().id).isEqualTo(0)
+                assertThat(details.genres.single().name).isNull()
+            }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 0) { api.getMovieDetails(any(), any()) }
+    }
 }
