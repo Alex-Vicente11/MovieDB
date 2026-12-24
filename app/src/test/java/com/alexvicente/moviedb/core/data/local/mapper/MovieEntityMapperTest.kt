@@ -10,6 +10,7 @@ import com.alexvicente.moviedb.testutil.factories.MovieDetailsFactory
 import com.alexvicente.moviedb.testutil.factories.MovieFactory
 import com.alexvicente.moviedb.testutil.factories.VideoFactory
 import com.google.common.truth.Truth.assertThat
+import com.google.gson.JsonParseException
 import org.junit.Test
 
 class MovieEntityMapperTest {
@@ -127,14 +128,34 @@ class MovieEntityMapperTest {
         assertThat(detailsEntity("null").toDomain().genres).isEmpty()
     }
 
-    // Caracterización: en release R8 renombra los campos de Genre y el JSON se guarda con otras claves.
-    // Gson no lanza: crea el Genre sin pasar por el constructor y deja nulo un nombre declarado no nulo.
+    // En release, R8 renombraba los campos de Genre y el JSON se guardaba con otras claves. Gson no lanza
+    // si falta un campo: lo hace el mapper, para que el repositorio trate esa cache como ilegible.
     @Test
-    fun whenGenresJsonHasObfuscatedKeys_genreHasZeroIdAndNullName() {
-        val genre = detailsEntity("""[{"a":878,"b":"Science Fiction"}]""").toDomain().genres.single()
+    fun whenGenresJsonHasObfuscatedKeys_throwsJsonParseException() {
+        val error = runCatching { detailsEntity("""[{"a":878,"b":"Science Fiction"}]""").toDomain() }.exceptionOrNull()
 
-        assertThat(genre.id).isEqualTo(0)
-        assertThat(genre.name).isNull()
+        assertThat(error).isInstanceOf(JsonParseException::class.java)
+    }
+
+    @Test
+    fun whenGenreHasNoId_throwsJsonParseException() {
+        val error = runCatching { detailsEntity("""[{"name":"Action"}]""").toDomain() }.exceptionOrNull()
+
+        assertThat(error).isInstanceOf(JsonParseException::class.java)
+    }
+
+    @Test
+    fun whenGenreHasNoName_throwsJsonParseException() {
+        val error = runCatching { detailsEntity("""[{"id":28}]""").toDomain() }.exceptionOrNull()
+
+        assertThat(error).isInstanceOf(JsonParseException::class.java)
+    }
+
+    @Test
+    fun whenGenresJsonHasNullElement_throwsJsonParseException() {
+        val error = runCatching { detailsEntity("[null]").toDomain() }.exceptionOrNull()
+
+        assertThat(error).isInstanceOf(JsonParseException::class.java)
     }
 
     @Test

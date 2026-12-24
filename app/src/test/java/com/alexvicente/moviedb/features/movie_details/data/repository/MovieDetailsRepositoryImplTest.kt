@@ -275,24 +275,37 @@ class MovieDetailsRepositoryImplTest {
         coVerify(exactly = 1) { mockDao.insertMovieDetails(any()) }
     }
 
-    // Caracterización: con las claves que deja R8 el JSON parsea sin error, asi que la cache cuenta como
-    // legible y se emiten generos sin id ni nombre en lugar de pedir la red.
+    // JSON valido pero con las claves que dejaba R8: tambien cuenta como ilegible.
     @Test
-    fun whenValidCacheHasObfuscatedKeys_genresWithoutDataAreEmittedWithoutCallingTheApi() = runTest {
+    fun whenValidCacheHasObfuscatedKeys_itIsTreatedAsAbsentAndTheApiIsCalled() = runTest {
         coEvery { mockDao.getMovieDetails(movieId) } returns
                 createCachedEntity(cachedAt = recentCacheTime)
                     .copy(genresJson = """[{"a":878,"b":"Science Fiction"}]""")
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
 
         repository.getMovieDetails(movieId).test {
             awaitLoading()
             awaitSuccess { details ->
-                assertThat(details.title).isEqualTo("Cached Inception")
-                assertThat(details.genres.single().id).isEqualTo(0)
-                assertThat(details.genres.single().name).isNull()
+                assertThat(details.title).isEqualTo("Fresh Inception")
+                assertThat(details.getGenresString()).isEqualTo("Science Fiction")
             }
             awaitComplete()
         }
 
-        coVerify(exactly = 0) { api.getMovieDetails(any(), any()) }
+        coVerify(exactly = 1) { api.getMovieDetails(movieId, any()) }
+    }
+
+    @Test
+    fun whenExpiredCacheHasObfuscatedKeysAndApiFails_emitsConnectionErrorInsteadOfIncompleteGenres() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns
+                createCachedEntity(cachedAt = expiredCacheTime)
+                    .copy(genresJson = """[{"a":878,"b":"Science Fiction"}]""")
+        coEvery { api.getMovieDetails(movieId, any()) } throws IOException("No connection")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Sin conexión. Verifica tu internet.") }
+            awaitComplete()
+        }
     }
 }

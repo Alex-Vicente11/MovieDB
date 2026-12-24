@@ -10,6 +10,8 @@ import com.alexvicente.moviedb.features.favorites.domain.model.Favorite
 import com.alexvicente.moviedb.features.movie_details.domain.model.MovieDetails
 import com.alexvicente.moviedb.features.videos.domain.model.Video
 import com.google.gson.Gson
+import com.google.gson.JsonSyntaxException
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 
 private val gson = Gson()
@@ -46,10 +48,25 @@ fun List<Movie>.toEntity(isPopular: Boolean = false): List<MovieEntity> =
 
 
 // --- MovieDetails <-> MovieDetailsEntity ---
+
+// Formato de genres_json. @SerializedName fija las claves: sin el, R8 las renombra en cada compilacion.
+// Los campos son nullable porque Gson no respeta la nulabilidad de Kotlin.
+private data class CachedGenre(
+    @SerializedName("id") val id: Int? = null,
+    @SerializedName("name") val name: String? = null
+)
+
+// Un genero incompleto hace ilegible toda la cache: el repositorio la descarta y pide la red.
+private fun CachedGenre?.toGenre(): Genre {
+    val id = this?.id
+    val name = this?.name
+    if (id == null || name == null) throw JsonSyntaxException("genres_json ilegible")
+    return Genre(id = id, name = name)
+}
+
 fun MovieDetailsEntity.toDomain(): MovieDetails {
-    // Deserealizar géneros desde JSON
-    val genreType = object : TypeToken<List<Genre>>() {}.type
-    val genres: List<Genre> = gson.fromJson(genresJson, genreType) ?: emptyList()
+    val cachedGenresType = object : TypeToken<List<CachedGenre?>>() {}.type
+    val cachedGenres: List<CachedGenre?> = gson.fromJson(genresJson, cachedGenresType) ?: emptyList()
 
     return MovieDetails(
         id = id,
@@ -64,7 +81,7 @@ fun MovieDetailsEntity.toDomain(): MovieDetails {
         runtime = runtime,
         budget = budget,
         revenue = revenue,
-        genres = genres,
+        genres = cachedGenres.map { it.toGenre() },
         tagline = tagline
     )
 }
@@ -82,7 +99,7 @@ fun MovieDetails.toEntity(): MovieDetailsEntity = MovieDetailsEntity(
     runtime = runtime,
     budget = budget,
     revenue = revenue,
-    genresJson = gson.toJson(genres),
+    genresJson = gson.toJson(genres.map { CachedGenre(it.id, it.name) }),
     tagline = tagline,
     cachedAt = System.currentTimeMillis()
 )
