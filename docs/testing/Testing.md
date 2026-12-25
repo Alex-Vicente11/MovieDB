@@ -22,7 +22,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (540 el 18-dic-2026)
+# Conteo de tests unitarios (546 el 24-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -95,6 +95,11 @@ librerías presentes en ambos classpaths.
   `response.exception`: se prueban las dos vías.
 - **Clases del SDK de Android en JVM:** las de `android.jar` (por ejemplo, `SQLiteException`) lanzan `Stub!` en un
   test JVM plano. Ese test usa Robolectric con la misma `@Config` que los de Compose.
+- **JSON guardado en Room:** se escribe y se lee con un DTO propio de la capa de datos, con `@SerializedName` en cada
+  campo (`CachedGenre` para `genres_json`), nunca con el modelo de dominio: sin la anotación, R8 renombra las claves y
+  cada compilación guarda un formato distinto. Los campos son nullable y se validan tras parsear, porque Gson no
+  respeta la nulabilidad de Kotlin; si falta alguno se lanza `JsonParseException` y la caché cuenta como ausente. Un
+  test fija el JSON literal.
 
 ## Tests de ViewModel
 
@@ -177,6 +182,10 @@ Notas de la práctica:
 - Una `CancellationException` dentro de un `flow` con `flowOn` llega a Turbine como `Event.Error` con la
   excepción original: se comprueba con `awaitError()` sin argumentos (el miembro de Turbine; con una lambda se
   usa la extensión del proyecto para `Resource`). En una función `suspend` se usa `runCatching`.
+- Un mutante que sobrevive tampoco es siempre equivalente: puede cambiar algo que un test JVM no ve. Si `genres_json`
+  se escribe con `gson.toJson(genres)` en lugar de `CachedGenre`, todos los tests pasan, porque R8 no interviene en
+  ellos. Al tocar ese formato se comprueba en el emulador: se abre un detalle con `installBenchmark`, se
+  ejecuta `installDebug` sin desinstalar y se mira en Database Inspector que las claves sean `id` y `name`.
 - Equivalentes encontrados hasta ahora (sobreviven a propósito):
   - `GenresViewModel.onGenreSelected`: el `if (_selectedGenreId.value != genreId)` es redundante, porque un
     `StateFlow` ignora un valor igual al actual.
@@ -219,11 +228,16 @@ relanza `CancellationException` en cuatro repositorios y la lectura segura de la
 `MovieDetailsRepositoryImpl`). JaCoCo trunca: 15.240 / 23.705 = 64,3 % se muestra como 64 %, y 945 / 2.002 =
 47,2 % como 47 %.
 
-Última medición (23-dic-2026, rama `refactor/cleanup-dead-code`, 540 tests): **64 % de instrucciones** (8.337 de
+Medición del 23-dic-2026 (rama `refactor/cleanup-dead-code`, 540 tests): **64 % de instrucciones** (8.337 de
 23.577 sin cubrir) y **47 % de ramas** (1.037 de 1.982 sin cubrir). Lo cubierto no cambia (15.240 y 945): la rama
 borró 128 instrucciones y 20 ramas de código muerto que ningún test ejecutaba (`Converters`, `Genre.toDomain()` de
 `ApolloMovieMapper` y `PopularMoviesApi`). No es una mejora de los tests: solo baja el denominador. JaCoCo trunca:
 15.240 / 23.577 = 64,6 % se muestra como 64 %, y 945 / 1.982 = 47,7 % como 47 %.
+
+Última medición (24-dic-2026, rama `fix/genres-json-cache`, 546 tests): **64 % de instrucciones** (8.337 de 23.744 sin
+cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Lo que queda sin cubrir no cambia: las 167 instrucciones y 8
+ramas nuevas de producción (`CachedGenre` y su validación) están cubiertas (15.407 y 953; antes 15.240 y 945). JaCoCo
+trunca: 15.407 / 23.744 = 64,9 % se muestra como 64 %, y 953 / 1.990 = 47,9 % como 47 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -320,19 +334,16 @@ Cómo leer el reporte:
   `replacePopularMovies` con una lista vacía.
 - **`VideosRepositoryImpl` sin TTL:** la caché de videos nunca se refresca (se caracteriza con un test). Un TTL de
   30 minutos como el de Detalle es una decisión de producto; el campo `cachedAt` ya existe.
-- **Fallo de `insert` tras una respuesta correcta:** en `VideosRepositoryImpl` el guardado está dentro del `try`, así
-  que un fallo al guardar descarta la respuesta de la API y emite `Error` (caracterizado con un test). Separar el
-  guardado queda pendiente.
+- **Fallo al guardar tras una respuesta correcta:** en tres repositorios el guardado está dentro del `try`, así que un
+  fallo de Room descarta la respuesta de la API. Separar el guardado queda pendiente; se decide antes de la rama con
+  Room real.
+  - `VideosRepositoryImpl`: emite `Error` (caracterizado con un test).
+  - `MovieDetailsRepositoryImpl` (`insertMovieDetails`): emite la caché vencida si es legible y, si no, `Error`. Sin
+    test.
+  - `PopularMoviesRepositoryImpl` (`replacePopularMovies`): sin caché emite `Error`; con la caché vencida ya emitida,
+    termina sin entregar el dato nuevo ni avisar. Sin test.
 - **Lista vacía en `VideosRepositoryImpl`:** si la API no devuelve videos se emite `Success` vacío (caracterizado con un
   test). Como no se guarda ninguna fila, la caché sigue vacía y cada visita vuelve a consultar la red.
-- **Caché de Detalle con JSON de otra forma:** un `genres_json` ilegible ya cuenta como caché ausente, pero uno que
-  parsea con otra forma (por ejemplo `[{"foo":1}]`) entrega géneros con nombre nulo sin avisar, porque Gson no pasa
-  por el constructor de Kotlin. Sin test ni arreglo.
-- **Caché de Detalle bajo R8:** `genres_json` se escribe con `gson.toJson` sobre `Genre`, que no lleva
-  `@SerializedName`. En release, R8 renombra la clase y sus campos (`Genre` → `f3.a`, `id` → `a`, `name` → `b`,
-  comprobado en `mapping.txt`), así que las claves del JSON dependen de cada compilación. No se ha comprobado que una
-  compilación lea mal la caché de otra. El riesgo no termina con el TTL de 30 minutos: si la red falla, se usa la
-  caché vencida. Se trata en la rama `fix/genres-json-cache`.
 - **`PagingConfig` de `MoviesByGenreRepositoryImpl`:** `asSnapshot` no distingue sus valores. Con
   `prefetchDistance = 6`, `pageSize = 1` o `enablePlaceholders = true` los tests siguen en verde; solo
   `prefetchDistance = 0` sin placeholders falla, porque Paging rechaza esa combinación.
