@@ -9,12 +9,16 @@ import com.alexvicente.moviedb.core.domain.model.Movie
 import com.alexvicente.moviedb.features.favorites.domain.model.Favorite
 import com.alexvicente.moviedb.features.movie_details.domain.model.MovieDetails
 import com.alexvicente.moviedb.features.videos.domain.model.Video
-import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 
-private val gson = Gson()
+// Gson solo consulta esta estrategia en los campos sin @SerializedName. Al lanzar, impide guardar con claves que
+// dependan de R8: si alguien vuelve a serializar Genre, fallan los tests JVM.
+private val gson = GsonBuilder()
+    .setFieldNamingStrategy { field -> error("Falta @SerializedName en ${field.name}") }
+    .create()
 
 // --- Movie <-> MovieEntity ---
 fun MovieEntity.toDomain(): Movie = Movie(
