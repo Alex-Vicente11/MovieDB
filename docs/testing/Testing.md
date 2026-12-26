@@ -99,7 +99,9 @@ librerías presentes en ambos classpaths.
   campo (`CachedGenre` para `genres_json`), nunca con el modelo de dominio: sin la anotación, R8 renombra las claves y
   cada compilación guarda un formato distinto. Los campos son nullable y se validan tras parsear, porque Gson no
   respeta la nulabilidad de Kotlin; si falta alguno se lanza `JsonParseException` y la caché cuenta como ausente. Un
-  test fija el JSON literal.
+  test fija el JSON literal. El `Gson` del mapper usa un `setFieldNamingStrategy` que lanza: Gson solo lo consulta en los
+  campos sin `@SerializedName`, así que olvidar una anotación hace fallar los tests JVM. No lo quites: ningún test falla
+  si desaparece.
 
 ## Tests de ViewModel
 
@@ -182,10 +184,12 @@ Notas de la práctica:
 - Una `CancellationException` dentro de un `flow` con `flowOn` llega a Turbine como `Event.Error` con la
   excepción original: se comprueba con `awaitError()` sin argumentos (el miembro de Turbine; con una lambda se
   usa la extensión del proyecto para `Resource`). En una función `suspend` se usa `runCatching`.
-- Un mutante que sobrevive tampoco es siempre equivalente: puede cambiar algo que un test JVM no ve. Si `genres_json`
-  se escribe con `gson.toJson(genres)` en lugar de `CachedGenre`, todos los tests pasan, porque R8 no interviene en
-  ellos. Al tocar ese formato se comprueba en el emulador: se abre un detalle con `installBenchmark`, se
-  ejecuta `installDebug` sin desinstalar y se mira en Database Inspector que las claves sean `id` y `name`.
+- Un mutante que sobrevive tampoco es siempre equivalente: puede cambiar algo que un test JVM no ve, como lo que hace R8.
+  Antes de dejarlo para una prueba manual, busca cómo hacerlo fallar en JVM. Escribir `genres_json` con
+  `gson.toJson(genres)` pasaba todos los tests; desde que el `Gson` del mapper exige `@SerializedName`, fallan 9.
+- Los tests JVM no comprueban que R8 conserve las anotaciones. Al tocar el formato de `genres_json`: se abre un detalle
+  con `installBenchmark`, se activa el modo avión, se cierra la app con `adb shell am force-stop` y se vuelve a abrir el
+  mismo detalle. Los géneros deben verse.
 - Equivalentes encontrados hasta ahora (sobreviven a propósito):
   - `GenresViewModel.onGenreSelected`: el `if (_selectedGenreId.value != genreId)` es redundante, porque un
     `StateFlow` ignora un valor igual al actual.
@@ -234,10 +238,15 @@ borró 128 instrucciones y 20 ramas de código muerto que ningún test ejecutaba
 `ApolloMovieMapper` y `PopularMoviesApi`). No es una mejora de los tests: solo baja el denominador. JaCoCo trunca:
 15.240 / 23.577 = 64,6 % se muestra como 64 %, y 945 / 1.982 = 47,7 % como 47 %.
 
-Última medición (24-dic-2026, rama `fix/genres-json-cache`, 546 tests): **64 % de instrucciones** (8.337 de 23.744 sin
+Medición del 24-dic-2026 (rama `fix/genres-json-cache`, 546 tests): **64 % de instrucciones** (8.337 de 23.744 sin
 cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Lo que queda sin cubrir no cambia: las 167 instrucciones y 8
 ramas nuevas de producción (`CachedGenre` y su validación) están cubiertas (15.407 y 953; antes 15.240 y 945). JaCoCo
 trunca: 15.407 / 23.744 = 64,9 % se muestra como 64 %, y 953 / 1.990 = 47,9 % como 47 %.
+
+Última medición (24-dic-2026, rama `refactor/genres-json-guard`, 546 tests): **64 % de instrucciones** (8.345 de 23.755
+sin cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Son 11 instrucciones nuevas y 8 quedan sin cubrir: el
+bloque que lanza si falta un `@SerializedName` (ver Restos). JaCoCo trunca: 15.410 / 23.755 = 64,9 % se muestra como
+64 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -268,8 +277,8 @@ Cómo leer el reporte:
   lo arrastran `FavoritesFragment` y `GenresFragment` (0 %): `FavoritesViewModel` está al 100 % de instrucciones y
   ramas, y de `GenresViewModel` solo queda sin cubrir la rama `Resource.Loading` de `loadGenres` (y la rama parcial
   de `Resource.Error` que se deriva de ella, ver Restos).
-- **Capas de lógica pura:** `core.domain.model`, `core.data.local.mapper`, `movie_details.domain.model` y
-  `favorites.domain.model` están al 100 % de instrucciones y ramas. Casi completas: `core.data.mapper` 99 % y
+- **Capas de lógica pura:** `core.domain.model`, `movie_details.domain.model` y `favorites.domain.model` están al
+  100 % de instrucciones y ramas. Casi completas: `core.data.local.mapper` 98 % y 100 %, `core.data.mapper` 99 % y
   83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
   son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
@@ -286,6 +295,8 @@ Cómo leer el reporte:
   - En `Video` queda sin cubrir la llave de cierre de `ThumbnailQuality` (un método generado del `enum`), y los
     `when` sobre `String` salen con ramas parciales aunque los tests recorren los 5 tipos y el `else`.
   - En `MovieMapper`, `x?.trim() ?: valor` siempre deja una rama sin cubrir, porque `trim()` nunca devuelve `null`.
+  - En `MovieEntityMapper`, el lambda de `setFieldNamingStrategy` solo se ejecuta si falta un `@SerializedName`: ningún
+    test en verde pasa por él. Se verifica por mutación.
   - En `ErrorMapper`, `throwable.message ?: ERROR_UNKNOWN` no llega nunca a la alternativa: `GraphQLDataException`
     exige un mensaje.
   - En `ReleaseTree`, la guardia `if (!isLoggable(...)) return` de `log()` es redundante: Timber ya filtra antes.
