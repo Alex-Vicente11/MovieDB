@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import com.alexvicente.moviedb.core.data.mapper.ApolloMovieMapper
+import timber.log.Timber
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -48,6 +49,9 @@ class PopularMoviesRepositoryImpl @Inject constructor(
             // Nivel 1 (red/transporte) ya viene como excepción real si execute() falla;
             // Apollo también expone response.exception para algunos casos no fatales.
             response.exception?.let { throw it }
+
+            // Se registran siempre: si llegan junto con los datos, o si hay caché, en pantalla no se nota nada.
+            response.errors?.forEach { Timber.w("Error GraphQL: %s (path: %s)", it.message, it.path) }
 
             val hasData = response.data?.popularMovies != null
 

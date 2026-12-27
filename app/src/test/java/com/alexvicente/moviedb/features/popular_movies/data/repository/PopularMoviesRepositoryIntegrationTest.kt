@@ -1,5 +1,6 @@
 package com.alexvicente.moviedb.features.popular_movies.data.repository
 
+import android.util.Log
 import app.cash.turbine.TurbineTestContext
 import app.cash.turbine.test
 import com.alexvicente.moviedb.core.data.local.dao.MovieDao
@@ -17,9 +18,11 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -37,11 +40,25 @@ class PopularMoviesRepositoryIntegrationTest {
     private val movieDao: MovieDao = mockk(relaxed = true)
     private lateinit var repository: PopularMoviesRepositoryImpl
 
+    // Solo WARN: en release, ReleaseTree descarta los niveles inferiores.
+    private val warnings = mutableListOf<String>()
+    private val warningsTree = object : Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            if (priority == Log.WARN) warnings += message
+        }
+    }
+
     @Before
     fun setUp() {
+        Timber.plant(warningsTree)
         repository = PopularMoviesRepositoryImpl(graphQl.apolloClient, movieDao)
         coEvery { movieDao.getPopularMovies() } returns flowOf(emptyList())
         coEvery { movieDao.getLastCacheTime() } returns null
+    }
+
+    @After
+    fun tearDown() {
+        Timber.uproot(warningsTree)
     }
 
     private fun setupExpiredCache() {
@@ -115,10 +132,30 @@ class PopularMoviesRepositoryIntegrationTest {
         verifyNothingIsSaved()
     }
 
-    // Caracterización: si hay datos, los errores se ignoran sin dejar rastro. Con este esquema solo puede
-    // pasar por un campo que admita null: backdropPath, el único de la consulta.
+    // Con caché la pantalla no cambia, así que el log es la única señal de que el proxy está fallando.
     @Test
-    fun whenProxyReturnsMoviesAndErrors_emitsTheMoviesAndIgnoresTheErrors() = runTest {
+    fun whenProxyReturnsOnlyErrorsAndThereIsCache_keepsTheCacheAndLogsEveryError() = runTest {
+        setupExpiredCache()
+        graphQl.enqueueJson(
+            """{"data": null, "errors": [{"message": "TMDB no responde"}, {"message": "Sin géneros"}]}"""
+        )
+
+        testPopularMovies {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies.single().title).isEqualTo("En caché") }
+            awaitComplete()
+        }
+
+        verifyNothingIsSaved()
+        assertThat(warnings).isEqualTo(
+            listOf("Error GraphQL: TMDB no responde (path: null)", "Error GraphQL: Sin géneros (path: null)")
+        )
+    }
+
+    // Con este esquema, los datos y los errores solo pueden llegar juntos por un campo que admita null:
+    // backdropPath, el único de la consulta.
+    @Test
+    fun whenProxyReturnsMoviesAndErrors_emitsTheMoviesAndLogsTheErrors() = runTest {
         graphQl.enqueueJson(
             """
             {"data": {"popularMovies": [${movieJson(27205, backdropPath = "null")}]},
@@ -134,6 +171,9 @@ class PopularMoviesRepositoryIntegrationTest {
             }
             awaitComplete()
         }
+
+        assertThat(warnings)
+            .isEqualTo(listOf("Error GraphQL: Sin imagen (path: [popularMovies, 0, backdropPath])"))
     }
 
     // El proxy no llega a responder así: cuando TMDB falla devuelve null con errores. Es una defensa.
