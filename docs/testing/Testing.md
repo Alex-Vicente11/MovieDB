@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (584 el 26-dic-2026)
+# Conteo de tests unitarios (587 el 27-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -149,6 +149,8 @@ librerías presentes en ambos classpaths.
 - **Tiempos:** los timeouts se acortan con `client.newBuilder()`, nunca se esperan los reales. Con Turbine se pasa
   `timeout = 15.seconds`: los 3 segundos por defecto son pocos para una conexión real en un CI lento.
 - **Servidor caído:** se simula con `server.shutdown()` antes de la llamada.
+- **Logs:** cuando el log es la única señal de un fallo, se planta un `Timber.Tree` que recoge solo `WARN` y se retira en
+  `@After`. Así el test falla también si el nivel baja a uno que `ReleaseTree` descarta.
 - **La cabecera `Authorization` en Apollo es intencional:** el proxy usa el mismo token de TMDB para pedir las películas
   populares.
 - **Sin cubrir:** el certificate pinning, porque MockWebServer responde por HTTP en `localhost`.
@@ -276,10 +278,16 @@ sin cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Son 11 instruccione
 bloque que lanza si falta un `@SerializedName` (ver Restos). JaCoCo trunca: 15.410 / 23.755 = 64,9 % se muestra como
 64 %.
 
-Última medición (26-dic-2026, rama `test/pyramid-integration-network`, 584 tests): **65 % de instrucciones** (8.117 de
+Medición del 26-dic-2026 (rama `test/pyramid-integration-network`, 584 tests): **65 % de instrucciones** (8.117 de
 23.755 sin cubrir) y **48 % de ramas** (1.033 de 1.990 sin cubrir). Son 228 instrucciones y 4 ramas más cubiertas que el
 24-dic (15.638 y 957; antes 15.410 y 953), y 135 de esas instrucciones son de `core.data.network`, que estaba al 0 %. El
 denominador no cambia: la rama solo añade tests. JaCoCo trunca: 15.638 / 23.755 = 65,8 % se muestra como 65 %.
+
+Última medición (27-dic-2026, rama `fix/popular-empty-response`, 587 tests): **65 % de instrucciones** (8.115 de 23.785
+sin cubrir) y **48 % de ramas** (1.032 de 1.992 sin cubrir). Son 32 instrucciones y 3 ramas más cubiertas que el 26-dic
+(15.670 y 960; antes 15.638 y 957). El denominador crece 30 instrucciones y 2 ramas por el código de producción nuevo, y
+lo que queda sin cubrir baja en 2 y 1 porque desapareció la alternativa inalcanzable de `ErrorMapper`. JaCoCo trunca:
+15.670 / 23.785 = 65,9 % se muestra como 65 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -312,12 +320,12 @@ Cómo leer el reporte:
   de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `movie_details.domain.model` y `favorites.domain.model` están al
   100 % de instrucciones y ramas. Casi completas: `core.data.local.mapper` 98 % y 100 %, `core.data.mapper` 99 % y
-  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 98 %. `core.util` queda en 40 %: lo que falta
+  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 100 %. `core.util` queda en 40 %: lo que falta
   son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
   `genres.data.repository`, `videos.data.repository` y `movie_details.data.repository` al 100 % de instrucciones
   (y al 100 % de ramas en `videos` y `movie_details`, que son las que tienen ramas); `popular_movies.data.repository`
-  99 % y 86 % (97 % y 77 % antes de los tests de integración de red) y `tv_series.data.repository` 96 % y 50 %.
+  99 % y 87 % (97 % y 77 % antes de los tests de integración de red) y `tv_series.data.repository` 96 % y 50 %.
   `favorites`, `genres` y `videos` subieron del 0 %. Un 100 % de JaCoCo no demuestra que el código se ejecute: estos
   repositorios se verifican con mutaciones.
 - **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 95 % y 50 %,
@@ -332,8 +340,6 @@ Cómo leer el reporte:
   - En `MovieMapper`, `x?.trim() ?: valor` siempre deja una rama sin cubrir, porque `trim()` nunca devuelve `null`.
   - En `MovieEntityMapper`, el lambda de `setFieldNamingStrategy` solo se ejecuta si falta un `@SerializedName`: ningún
     test en verde pasa por él. Se verifica por mutación.
-  - En `ErrorMapper`, `throwable.message ?: ERROR_UNKNOWN` no llega nunca a la alternativa: `GraphQLDataException`
-    exige un mensaje.
   - En `ReleaseTree`, la guardia `if (!isLoggable(...)) return` de `log()` es redundante: Timber ya filtra antes.
   - En las `data class` de estado (`GenresUiState.Error`/`Success`, `MovieDetailsUiState.Error`/`Success`,
     `VideosUiState.Error`) quedan al 76 % los métodos que Kotlin genera (`copy`, `equals`...), y los lambdas de
@@ -374,14 +380,11 @@ Cómo leer el reporte:
   `isFavoriteState` al cambiar de película, así que conserva el valor de la anterior hasta la primera emisión (con
   Room esa ventana es real: un `toggleFavorite()` dentro de ella decidiría con el valor equivocado);
   `MainViewModel.getPopularMovies()` con una lista vacía emite `Success(vacío)` y no `Empty` (hoy solo la
-  búsqueda emite `Empty`).
+  búsqueda emite `Empty`; el repositorio ya no entrega listas vacías, así que solo ocurre en el test).
 - **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
-- **`PopularMoviesRepositoryImpl` y las respuestas de Apollo:** dos comportamientos caracterizados en
-  `PopularMoviesRepositoryIntegrationTest` que falta decidir.
-  - Sin datos ni errores (`{"data": null}`): se toma como lista vacía, se borra la caché y la pantalla se queda sin
-    películas. Propuesta: tratarla como error y conservar la caché.
-  - Con datos y errores a la vez: se muestran los datos y los errores se ignoran sin registrarlos. Con el esquema actual
-    solo puede pasar por `backdropPath`, el único campo de la consulta que admite `null`.
+- **Errores GraphQL en Crashlytics:** `PopularMoviesRepositoryImpl` los registra con `Timber.w`, y `ReleaseTree` los pasa
+  a `log()`, que solo se envía junto con un crash o una excepción registrada. Un fallo del proxy sin crash no aparece en el
+  panel. Una respuesta sin películas y sin errores tampoco se registra: con caché no deja rastro.
 - **Token en Logcat:** en `debug`, `HttpLoggingInterceptor` con nivel `BODY` imprime la cabecera `Authorization`. Se evita
   con `redactHeader("Authorization")`. En `release` el nivel es `NONE`.
 - **Detalle sin caché ni red:** queda un esqueleto vacío y el error solo aparece en un Toast. Se revisa en la rama de UI.

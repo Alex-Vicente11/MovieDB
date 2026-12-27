@@ -241,8 +241,8 @@ La introspección HTTP estándar de GraphQL falló al descargar el schema: Straw
 A diferencia de REST, una respuesta GraphQL casi siempre es `200 OK` — el éxito o fallo se reporta dentro del body, no en el código HTTP. Se implementó manejo diferenciado en 3 niveles, integrado al sistema de errores existente (`AppError`, `ErrorMapper`):
 
 1. **Errores de red/transporte** (`ApolloNetworkException`) → `AppError.Network`
-2. **Errores GraphQL sin datos utilizables** (`response.hasErrors() && data == null`) → excepción custom `GraphQLDataException` → `AppError.GraphQL`
-3. **Éxito parcial** (datos *y* errores en la misma respuesta — posible en GraphQL, no en REST) → se muestran los datos disponibles sin romper la pantalla, con log interno del campo que falló
+2. **Respuesta sin datos utilizables** (errores GraphQL con `data == null`, o una lista de películas vacía) → excepción custom `GraphQLDataException` → `AppError.GraphQL`. Se conserva la caché; si no hay, el usuario ve un mensaje propio y no el texto técnico del proxy
+3. **Éxito parcial** (datos *y* errores en la misma respuesta — posible en GraphQL, no en REST) → se muestran los datos disponibles sin romper la pantalla, con log interno (`Timber.w`) del campo que falló. En release el log queda como breadcrumb de Crashlytics: solo se envía junto con un crash o una excepción registrada
 
 ### Certificate Pinning sobre ambos dominios
 
@@ -251,6 +251,8 @@ El `CertificatePinner` de OkHttp se comparte entre Retrofit y Apollo (mismo `OkH
 ### Testing del flujo GraphQL
 
 A diferencia de Retrofit —donde `MockWebServer` simula respuestas HTTP crudas—, el repositorio de Apollo se testea mockeando directamente el contrato de `ApolloClient` con MockK: se simula lo que `.execute()` devuelve o lanza, sin pasar por una capa de transporte real. La construcción de respuestas falsas usa `ApolloResponse.Builder` para los casos de éxito y error GraphQL (`response.hasErrors() && data == null`), y excepciones reales de Apollo (`ApolloHttpException`, `ApolloNetworkException`) para los casos de error de red/HTTP — preservando toda la cobertura de caché offline-first (válido/expirado/vacío) que ya existía para el repositorio basado en Retrofit, sin cambios de comportamiento.
+
+Esos tests se complementan con `PopularMoviesRepositoryIntegrationTest`, que usa el `ApolloClient` real contra `MockWebServer`: ahí es Apollo quien convierte el HTTP y el JSON en `data`, `errors` o `exception`, y no una respuesta armada en el test.
 
 ### Por qué no se migró todo a GraphQL
 
