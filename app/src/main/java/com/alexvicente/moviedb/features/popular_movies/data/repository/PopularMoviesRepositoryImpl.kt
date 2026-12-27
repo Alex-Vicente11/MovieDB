@@ -60,7 +60,10 @@ class PopularMoviesRepositoryImpl @Inject constructor(
                 }
             }
 
+            // La primera página de populares nunca está vacía. Sin películas (null o []) la respuesta no sirve,
+            // y guardarla borraría una caché que todavía vale.
             val movies = response.data?.popularMovies.orEmpty()
+            if (movies.isEmpty()) throw GraphQLDataException("Respuesta sin películas")
 
             val domainMovies = with(ApolloMovieMapper) { movies.map { it.toDomain() } }
             movieDao.replacePopularMovies(domainMovies.map { it.toEntity(isPopular = true) })

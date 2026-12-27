@@ -136,38 +136,47 @@ class PopularMoviesRepositoryIntegrationTest {
         }
     }
 
-    // Caracterización: una respuesta sin datos ni errores se toma como una lista vacía. Se borra una caché
-    // que aún servía y la pantalla se queda sin películas. Hay un pendiente para tratarla como error.
+    // El proxy no llega a responder así: cuando TMDB falla devuelve null con errores. Es una defensa.
     @Test
-    fun whenProxyReturnsNeitherDataNorErrors_replacesTheCacheWithAnEmptyList() = runTest {
+    fun whenProxyReturnsNeitherDataNorErrors_keepsTheCache() = runTest {
         setupExpiredCache()
         graphQl.enqueueJson("""{"data": null}""")
 
         testPopularMovies {
             awaitLoading()
             awaitSuccess { movies -> assertThat(movies.single().title).isEqualTo("En caché") }
-            awaitSuccess { movies -> assertThat(movies).isEmpty() }
             awaitComplete()
         }
 
-        coVerify(exactly = 1) { movieDao.replacePopularMovies(emptyList()) }
+        verifyNothingIsSaved()
     }
 
-    // Caracterización: una lista vacía de verdad también borra la caché. El proxy la devuelve si TMDB responde
-    // sin resultados, algo que no es normal en la primera página de populares.
+    // El proxy sí responde así cuando TMDB no devuelve resultados.
     @Test
-    fun whenProxyReturnsAnEmptyList_replacesTheCacheWithAnEmptyList() = runTest {
+    fun whenProxyReturnsAnEmptyList_keepsTheCache() = runTest {
         setupExpiredCache()
         graphQl.enqueueJson("""{"data": {"popularMovies": []}}""")
 
         testPopularMovies {
             awaitLoading()
             awaitSuccess { movies -> assertThat(movies.single().title).isEqualTo("En caché") }
-            awaitSuccess { movies -> assertThat(movies).isEmpty() }
             awaitComplete()
         }
 
-        coVerify(exactly = 1) { movieDao.replacePopularMovies(emptyList()) }
+        verifyNothingIsSaved()
+    }
+
+    @Test
+    fun whenProxyReturnsAnEmptyListAndThereIsNoCache_emitsErrorAndSavesNothing() = runTest {
+        graphQl.enqueueJson("""{"data": {"popularMovies": []}}""")
+
+        testPopularMovies {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Respuesta sin películas") }
+            awaitComplete()
+        }
+
+        verifyNothingIsSaved()
     }
 
     // -- Fallos de HTTP y de red: Apollo no los lanza, los entrega en response.exception ---------
