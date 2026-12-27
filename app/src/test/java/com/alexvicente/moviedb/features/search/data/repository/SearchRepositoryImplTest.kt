@@ -231,18 +231,14 @@ class SearchRepositoryImplTest {
 
     // Tests: cancelacion
 
-    // Caracterización: es el único repositorio que no relanza CancellationException, así que la trata como un error.
     @Test
-    fun whenApiIsCancelled_emitsErrorInsteadOfPropagatingTheCancellation() = runTest {
+    fun whenApiIsCancelled_cancellationIsPropagated() = runTest {
         val cancelledApi = mockk<SearchApi>()
         coEvery { cancelledApi.searchMovies(any(), any(), any()) } throws CancellationException("cancelled")
 
         SearchRepositoryImpl(cancelledApi).searchMovies("test").test {
             assertThat(awaitItem()).isInstanceOf(Resource.Loading::class.java)
-            val error = awaitItem()
-            assertThat(error).isInstanceOf(Resource.Error::class.java)
-            assertThat((error as Resource.Error).message).isEqualTo(Constants.ERROR_UNKNOWN)
-            awaitComplete()
+            assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
     }
 
