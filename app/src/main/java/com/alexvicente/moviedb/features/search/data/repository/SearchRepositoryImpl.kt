@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlin.coroutines.cancellation.CancellationException
 
 class SearchRepositoryImpl @Inject constructor(
     private val api: SearchApi
@@ -22,6 +23,8 @@ class SearchRepositoryImpl @Inject constructor(
             emit(Resource.Loading())
             val movies = api.searchMovies(query = query).results.toDomain()
             emit(Resource.Success(movies))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val error = ErrorMapper.map(e)
             emit(Resource.Error(error.toUserMessage(), error = error))
