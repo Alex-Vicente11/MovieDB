@@ -267,10 +267,10 @@ Este proyecto cuenta con un pipeline de integración continua implementado con *
 - **`ci/Dockerfile`**: define un agente Jenkins personalizado (basado en `jenkins/jenkins:lts`) con Android SDK, build-tools y platforms preinstalados, garantizando builds reproducibles sin configuración manual.
 - **`Jenkinsfile`**: define el pipeline como código, con las siguientes etapas:
   1. **Checkout** — usa `checkout scm`, delegando en la configuración del Multibranch Pipeline para clonar la rama o Pull Request correcto en cada contexto (vía SSH, con Deploy Key de solo lectura)
-  2. **Prepare SDK** — genera `local.properties` dinámicamente
+  2. **Prepare SDK** — genera `local.properties` con la ruta del SDK y sin el token de TMDB, que ningún paso necesita
   3. **Lint** — análisis estático de código
   4. **Unit Tests** — ejecuta la suite completa de tests unitarios
-  5. **Build APK** — genera el artefacto `.apk` de debug (solo en `main` y en Pull Requests, ver detalle abajo)
+  5. **Build APK** — compila el `.apk` de debug para comprobar que se empaqueta; no lo archiva (solo en `main` y en Pull Requests, ver detalle abajo)
 
 ### Multibranch Pipeline
 
@@ -325,7 +325,7 @@ Este flujo fue validado de punta a punta: se forzó intencionalmente el fallo de
 
 ### Reproducibilidad
 
-Se validó que el `.apk` generado por el pipeline es **binariamente idéntico** (0 bytes de diferencia por archivo) al generado localmente, confirmando la consistencia del entorno de build.
+Se validó que el `.apk` generado por el pipeline es **binariamente idéntico** (0 bytes de diferencia por archivo) al generado localmente, confirmando la consistencia del entorno de build. Se comprobó cuando el pipeline todavía usaba el token de TMDB; desde que no lo usa, el valor de `BuildConfig.TMDB_TOKEN` es distinto.
 
 ---
 
@@ -348,10 +348,9 @@ Separar en dos archivos (en vez de un único workflow con ambos triggers, como s
 |---|---|---|
 | `agent any` + `ci/Dockerfile` | `runs-on: ubuntu-latest` | Actions ya trae Android SDK preinstalado; Jenkins requirió construir una imagen propia |
 | `checkout scm` | `actions/checkout@v4` | Equivalente directo |
-| Credencial `tmdb-token` (Secret text) | `${{ secrets.TMDB_TOKEN }}` | Mismo propósito, gestionado como GitHub Secret en vez de credencial de Jenkins |
 | `when { anyOf { branch 'main'; changeRequest() } }` | `if: github.ref == 'refs/heads/main'` (en el workflow de branch) | En Actions, el equivalente al contexto de PR ya está separado en su propio workflow, sin necesitar el condicional |
 | Multibranch Pipeline + Behaviours (discovery de ramas/PRs) | No aplica — cualquier push o PR con el archivo en `.github/workflows/` dispara el workflow automáticamente | Actions no requiere configurar discovery |
-| `archiveArtifacts` | `actions/upload-artifact@v4` | Equivalente directo |
+| `junit` (en `post`) | `actions/upload-artifact@v7` | Jenkins muestra los resultados de los tests; Actions los publica como archivos |
 | Webhook de GitHub configurado manualmente | Integración nativa | Sin webhooks que mantener ni scans manuales de respaldo |
 
 ### Branch Protection con Ruleset (Jenkins + Actions)
@@ -365,8 +364,8 @@ Este flujo fue validado de punta a punta con el mismo método que Jenkins: se ro
 
 ### Seguridad
 
-- `TMDB_TOKEN` gestionado como **GitHub Secret** a nivel de repositorio, inyectado en `local.properties` únicamente durante el step `Prepare SDK`
-- GitHub Actions enmascara automáticamente el valor del secret en los logs, igual que Jenkins con `withCredentials`
+- **El CI no usa el token de TMDB**, ni en Actions ni en Jenkins: ningún paso lo necesita, porque los tests no salen a la red
+- **El APK se compila, pero no se publica.** El repositorio es público y el token va embebido en `BuildConfig`: enmascarar un secret en los logs no lo protege si termina dentro de un artefacto descargable
 
 ### Panorama: ¿por qué elegir Jenkins o GitHub Actions?
 
@@ -463,7 +462,7 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 - Cobertura de tests: ~20% (objetivo: 60% en v1.1)
 - Tests instrumentados pendientes: `MovieDetailsFragment`, `SearchFragment`, `VideosFragment`
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
-- `TMDB_TOKEN` queda embebido en el `.apk` compilado para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
+- `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
 - Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling)
 - `AuthInterceptor` agrega `Authorization` y `Accept` a **todas** las peticiones del `OkHttpClient` compartido, incluidas las de GraphQL al proxy. Acotarlo por host.
 - Tests de las pantallas Compose (`createComposeRule()`) pendientes.
