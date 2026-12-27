@@ -2,10 +2,10 @@ package com.alexvicente.moviedb.core.data.network
 
 import com.alexvicente.moviedb.core.data.util.AppError
 import com.alexvicente.moviedb.core.data.util.Resource
-import com.alexvicente.moviedb.core.data.util.safeApiCall
+import com.alexvicente.moviedb.core.domain.model.Genre
 import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.genres.data.remote.api.GenresApi
-import com.alexvicente.moviedb.features.genres.data.remote.dto.GenresResponseDto
+import com.alexvicente.moviedb.features.genres.data.repository.GenresRepositoryImpl
 import com.alexvicente.moviedb.testutil.rules.MockRestServerRule
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -19,17 +19,19 @@ import java.util.concurrent.TimeUnit
  * Fallos reales de Retrofit y OkHttp hasta el error que ve el usuario. ErrorMapperTest prueba cada
  * rama con excepciones creadas a mano; aquí se comprueba que la red produce esas excepciones.
  *
- * Se prueba con una sola API porque el camino Retrofit, safeApiCall y ErrorMapper es el mismo en todas.
+ * Se prueba con GenresRepositoryImpl, el más simple de los repositorios REST que piden datos una sola vez:
+ * todos ellos usan el mismo Retrofit y el mismo ErrorMapper. Las listas de Paging no pasan por ErrorMapper:
+ * su PagingSource entrega la excepción.
  */
 class RestErrorIntegrationTest {
 
     @get:Rule
     val rest = MockRestServerRule()
 
-    private suspend fun GenresApi.request(): Resource<GenresResponseDto> = safeApiCall { getGenres() }
+    private suspend fun GenresApi.request(): Resource<List<Genre>> = GenresRepositoryImpl(this).getGenres()
 
-    private fun assertError(result: Resource<GenresResponseDto>, error: AppError, message: String) {
-        assertThat(result).isEqualTo(Resource.Error<GenresResponseDto>(message = message, error = error))
+    private fun assertError(result: Resource<List<Genre>>, error: AppError, message: String) {
+        assertThat(result).isEqualTo(Resource.Error<List<Genre>>(message = message, error = error))
     }
 
     // -- Códigos HTTP. El cuerpo tiene la forma de los errores de TMDB ---------------------
