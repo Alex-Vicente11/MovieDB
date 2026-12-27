@@ -8,6 +8,7 @@ Los comandos están escritos para PowerShell (Windows); en Linux/macOS usa `./gr
 | Nivel | Carpeta | Herramientas | Qué cubre |
 |---|---|---|---|
 | Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación, lógica de modelos de dominio y mappers (formatos, fechas, conversiones DTO ↔ entidad ↔ dominio), `ErrorMapper`, `safeApiCall` y `ReleaseTree` |
+| Integración de red | `src/test` | MockWebServer, OkHttp, Retrofit y Apollo reales | Lo que se envía a TMDB y al proxy de GraphQL (ruta, query, cabeceras, cuerpo), el paso del JSON al DTO y los fallos de red hasta el error que ve el usuario. Clases `*IntegrationTest` y `AuthInterceptorTest` |
 | UI Compose | `src/test` (Robolectric) | `createAndroidComposeRule<ComponentActivity>()` | Pantallas y componentes de la feature Series: estados, callbacks, estado expandible, restauración de estado, tamaños y font scale |
 | Contrato de navegación | `src/test` (Robolectric) | Safe Args | Las claves `ARG_*` de los ViewModels coinciden con los `android:name` de `nav_graph.xml` |
 | Instrumentados | `src/androidTest` | Espresso, Hilt (`@HiltAndroidTest`, `@BindValue`), `createEmptyComposeRule()` | Fragments XML, navegación con `MainActivity` real y recorrido E2E de Series |
@@ -22,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (546 el 24-dic-2026)
+# Conteo de tests unitarios (584 el 26-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -129,6 +130,29 @@ librerías presentes en ambos classpaths.
   al invocar el use case, no al colectar; para emitir se colecta con Turbine y se comprueba `subscriptionCount`
   antes (flujo sin replay). Los datos de los tests de orden hacen que solo un criterio explique el resultado.
 
+## Tests de integración de red
+
+- **Configuración real, otro host:** `MockRestServerRule` y `MockGraphQlServerRule` (en `testutil.rules`) parten del
+  cliente, el Retrofit y el `ApolloClient` que crea `NetworkModule` y solo cambian el host con `newBuilder()`. Un
+  Retrofit armado en el test pasaría aunque el de producción estuviera mal configurado.
+- **Nunca el token real:** las reglas usan `AuthInterceptor("token-de-prueba")` y no `provideAuthInterceptor()`. En
+  `debug` el logging imprime la cabecera `Authorization`, y los XML de resultados se publican como artefacto del CI.
+- **Lo que la regla reemplaza se prueba aparte:** la URL base de TMDB, la del proxy y los timeouts de 30 segundos
+  (`NetworkModuleIntegrationTest` y `GraphQlRequestIntegrationTest`). El test de la URL del proxy corta la petición en
+  un interceptor: ningún test sale a la red.
+- **Peticiones:** rutas y nombres de parámetros van como literales, porque son el contrato con TMDB, y la query se
+  compara completa.
+- **Respuestas:** con un campo mal nombrado Gson no falla, deja `null`, `0` o `false`. Se comprueban todos los campos,
+  salvo los que ya cubre un test de contrato, y ninguno usa esos valores, tampoco los booleanos.
+- **Errores:** los de REST se prueban con una sola API, porque el camino Retrofit, `safeApiCall` y `ErrorMapper` es el
+  mismo en todas. `ErrorMapperTest` prueba cada rama; aquí se comprueba que la red produce esas excepciones.
+- **Tiempos:** los timeouts se acortan con `client.newBuilder()`, nunca se esperan los reales. Con Turbine se pasa
+  `timeout = 15.seconds`: los 3 segundos por defecto son pocos para una conexión real en un CI lento.
+- **Servidor caído:** se simula con `server.shutdown()` antes de la llamada.
+- **La cabecera `Authorization` en Apollo es intencional:** el proxy usa el mismo token de TMDB para pedir las películas
+  populares.
+- **Sin cubrir:** el certificate pinning, porque MockWebServer responde por HTTP en `localhost`.
+
 ## Tests de UI Compose
 
 - **Configuración de Robolectric:** `@Config(sdk = [34], application = Application::class)`.
@@ -187,9 +211,13 @@ Notas de la práctica:
 - Un mutante que sobrevive tampoco es siempre equivalente: puede cambiar algo que un test JVM no ve, como lo que hace R8.
   Antes de dejarlo para una prueba manual, busca cómo hacerlo fallar en JVM. Escribir `genres_json` con
   `gson.toJson(genres)` pasaba todos los tests; desde que el `Gson` del mapper exige `@SerializedName`, fallan 9.
-- Los tests JVM no comprueban que R8 conserve las anotaciones. Al tocar el formato de `genres_json`: se abre un detalle
-  con `installBenchmark`, se activa el modo avión, se cierra la app con `adb shell am force-stop` y se vuelve a abrir el
-  mismo detalle. Los géneros deben verse.
+- Los tests JVM no comprueban que R8 conserve las anotaciones. Al tocar el formato de `genres_json`: se instala
+  con `installBenchmark`, se vacía la app con `adb shell pm clear com.alexvicente.moviedb` antes de abrirla, se abre un
+  detalle, se activa el modo avión, se cierra con `adb shell am force-stop com.alexvicente.moviedb` y se vuelve a abrir
+  el mismo detalle. Los géneros deben verse. Sin vaciarla, una caché anterior puede ocultar un fallo al guardar;
+  `pm clear` borra también los favoritos.
+- Varias mutaciones se pueden ejecutar juntas si cada una afecta a un test distinto (una ruta por endpoint, un campo por
+  DTO). Se predicen los nombres de los tests que fallan, no solo cuántos: si no coinciden, se repiten por separado.
 - Equivalentes encontrados hasta ahora (sobreviven a propósito):
   - `GenresViewModel.onGenreSelected`: el `if (_selectedGenreId.value != genreId)` es redundante, porque un
     `StateFlow` ignora un valor igual al actual.
@@ -243,10 +271,15 @@ cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Lo que queda sin cubrir
 ramas nuevas de producción (`CachedGenre` y su validación) están cubiertas (15.407 y 953; antes 15.240 y 945). JaCoCo
 trunca: 15.407 / 23.744 = 64,9 % se muestra como 64 %, y 953 / 1.990 = 47,9 % como 47 %.
 
-Última medición (24-dic-2026, rama `refactor/genres-json-guard`, 546 tests): **64 % de instrucciones** (8.345 de 23.755
+Medición del 24-dic-2026 (rama `refactor/genres-json-guard`, 546 tests): **64 % de instrucciones** (8.345 de 23.755
 sin cubrir) y **47 % de ramas** (1.037 de 1.990 sin cubrir). Son 11 instrucciones nuevas y 8 quedan sin cubrir: el
 bloque que lanza si falta un `@SerializedName` (ver Restos). JaCoCo trunca: 15.410 / 23.755 = 64,9 % se muestra como
 64 %.
+
+Última medición (26-dic-2026, rama `test/pyramid-integration-network`, 584 tests): **65 % de instrucciones** (8.117 de
+23.755 sin cubrir) y **48 % de ramas** (1.033 de 1.990 sin cubrir). Son 228 instrucciones y 4 ramas más cubiertas que el
+24-dic (15.638 y 957; antes 15.410 y 953), y 135 de esas instrucciones son de `core.data.network`, que estaba al 0 %. El
+denominador no cambia: la rama solo añade tests. JaCoCo trunca: 15.638 / 23.755 = 65,8 % se muestra como 65 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -284,9 +317,11 @@ Cómo leer el reporte:
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
   `genres.data.repository`, `videos.data.repository` y `movie_details.data.repository` al 100 % de instrucciones
   (y al 100 % de ramas en `videos` y `movie_details`, que son las que tienen ramas); `popular_movies.data.repository`
-  97 % y 77 % (ver Pendiente) y `tv_series.data.repository` 96 % y 50 %. `favorites`, `genres` y `videos` subieron
-  del 0 %. Un 100 % de JaCoCo no demuestra que el código se ejecute: estos repositorios se verifican con
-  mutaciones.
+  99 % y 86 % (97 % y 77 % antes de los tests de integración de red) y `tv_series.data.repository` 96 % y 50 %.
+  `favorites`, `genres` y `videos` subieron del 0 %. Un 100 % de JaCoCo no demuestra que el código se ejecute: estos
+  repositorios se verifican con mutaciones.
+- **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 95 % y 50 %,
+  `core.data.network.interceptor` y todos los paquetes `data.remote.api` al 100 % de instrucciones.
 - **Restos que no son huecos** (revisados clase por clase en el reporte):
   - `SafeApiCall.kt` sale al 0 % porque la función es `inline`: el compilador copia su cuerpo en quien la llama y
     el original nunca se ejecuta, aunque su comportamiento esté probado.
@@ -312,6 +347,8 @@ Cómo leer el reporte:
   - En la misma clase, `isCacheValid && cachedMovies.isNotEmpty()` queda con una rama parcial: una caché vigente sin
     películas es un caso defensivo. La fecha es un `MAX` sobre las mismas filas populares, así que solo se da si la
     tabla cambia entre las dos lecturas.
+  - En `NetworkModule` quedan sin cubrir `provideAuthInterceptor()`, que lleva el token real (ver Tests de integración de
+    red), y `Level.NONE`, que solo se elige fuera de `debug`: los unit tests corren siempre con `debug`.
 - **Si cambias las exclusiones,** borra `app\build\reports\jacoco` antes de regenerar: el reporte no limpia
   las carpetas de paquetes que dejaron de incluirse.
 
@@ -330,7 +367,8 @@ Cómo leer el reporte:
 - **Decisiones sobre comportamientos fijados** (marcados con `// Caracterización:` en los tests):
   `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
   vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
-  ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión"; con una lista de géneros
+  ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión", igual
+  que una respuesta 200 con HTML (el portal de una red Wi-Fi, un proxy); con una lista de géneros
   vacía, `GenresViewModel` emite `Success(emptyList())` y no selecciona ningún género; `onGenreSelected()` fija el
   género aunque la carga haya fallado y no haya selección previa; `observeIsFavorite()` no reinicia
   `isFavoriteState` al cambiar de película, así que conserva el valor de la anterior hasta la primera emisión (con
@@ -338,11 +376,15 @@ Cómo leer el reporte:
   `MainViewModel.getPopularMovies()` con una lista vacía emite `Success(vacío)` y no `Empty` (hoy solo la
   búsqueda emite `Empty`).
 - **Lógica pura sin cubrir:** `TvSeriesMapper` (76 % de ramas).
-- **`PopularMoviesRepositoryImpl` y Apollo:** Apollo 4 entrega los errores de red y HTTP en `response.exception`, y
-  esa vía ya está probada (tres tests; si se borra `response.exception?.let { throw it }` fallan los tres). El
-  paquete queda en 97 % y 77 % de ramas. Siguen sin probarse una respuesta con errores y datos a la vez, y una
-  respuesta sin datos ni errores, que se trataría como lista vacía: se emitiría `Success` vacío y se llamaría a
-  `replacePopularMovies` con una lista vacía.
+- **`PopularMoviesRepositoryImpl` y las respuestas de Apollo:** dos comportamientos caracterizados en
+  `PopularMoviesRepositoryIntegrationTest` que falta decidir.
+  - Sin datos ni errores (`{"data": null}`): se toma como lista vacía, se borra la caché y la pantalla se queda sin
+    películas. Propuesta: tratarla como error y conservar la caché.
+  - Con datos y errores a la vez: se muestran los datos y los errores se ignoran sin registrarlos. Con el esquema actual
+    solo puede pasar por `backdropPath`, el único campo de la consulta que admite `null`.
+- **Token en Logcat:** en `debug`, `HttpLoggingInterceptor` con nivel `BODY` imprime la cabecera `Authorization`. Se evita
+  con `redactHeader("Authorization")`. En `release` el nivel es `NONE`.
+- **Detalle sin caché ni red:** queda un esqueleto vacío y el error solo aparece en un Toast. Se revisa en la rama de UI.
 - **`VideosRepositoryImpl` sin TTL:** la caché de videos nunca se refresca (se caracteriza con un test). Un TTL de
   30 minutos como el de Detalle es una decisión de producto; el campo `cachedAt` ya existe.
 - **Fallo al guardar tras una respuesta correcta:** en tres repositorios el guardado está dentro del `try`, así que un
@@ -361,7 +403,6 @@ Cómo leer el reporte:
 - **Room real:** `MovieDetailsDao` y `VideosDao` no tienen test, y los repositorios de esta rama solo se probaron
   con DAOs simulados (`mockk`). La reactividad de `getAllFavorites` e `isFavorite` es del DAO, no del repositorio.
   Va en una rama con Room real.
-- **Fuera de esta capa:** los Fragments y adapters XML (0 % en unit tests; los cubren los instrumentados), y
-  `AuthInterceptor` y `NetworkModule` (integración).
+- **Fuera de esta capa:** los Fragments y adapters XML (0 % en unit tests; los cubren los instrumentados).
 - **`GenresFragment`:** el botón "Reintentar" recarga los géneros si fallaron (`GenresViewModel.retry()`) y, si no,
   reintenta las películas. Solo está verificado a mano; falta un test instrumentado.
