@@ -153,6 +153,23 @@ class PopularMoviesRepositoryIntegrationTest {
         coVerify(exactly = 1) { movieDao.replacePopularMovies(emptyList()) }
     }
 
+    // Caracterización: una lista vacía de verdad también borra la caché. El proxy la devuelve si TMDB responde
+    // sin resultados, algo que no es normal en la primera página de populares.
+    @Test
+    fun whenProxyReturnsAnEmptyList_replacesTheCacheWithAnEmptyList() = runTest {
+        setupExpiredCache()
+        graphQl.enqueueJson("""{"data": {"popularMovies": []}}""")
+
+        testPopularMovies {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies.single().title).isEqualTo("En caché") }
+            awaitSuccess { movies -> assertThat(movies).isEmpty() }
+            awaitComplete()
+        }
+
+        coVerify(exactly = 1) { movieDao.replacePopularMovies(emptyList()) }
+    }
+
     // -- Fallos de HTTP y de red: Apollo no los lanza, los entrega en response.exception ---------
 
     @Test
