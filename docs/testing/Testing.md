@@ -7,7 +7,7 @@ Los comandos están escritos para PowerShell (Windows); en Linux/macOS usa `./gr
 
 | Nivel | Carpeta | Herramientas | Qué cubre |
 |---|---|---|---|
-| Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación, lógica de modelos de dominio y mappers (formatos, fechas, conversiones DTO ↔ entidad ↔ dominio), `ErrorMapper`, `safeApiCall` y `ReleaseTree` |
+| Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación, lógica de modelos de dominio y mappers (formatos, fechas, conversiones DTO ↔ entidad ↔ dominio), `ErrorMapper`, `safeApiCall`, `saveToCache` y `ReleaseTree` |
 | Integración de red | `src/test` | MockWebServer, OkHttp, Retrofit y Apollo reales | Lo que se envía a TMDB y al proxy de GraphQL (ruta, query, cabeceras, cuerpo), el paso del JSON al DTO y los fallos de red hasta el error que ve el usuario. Clases `*IntegrationTest` y `AuthInterceptorTest` |
 | UI Compose | `src/test` (Robolectric) | `createAndroidComposeRule<ComponentActivity>()` | Pantallas y componentes de la feature Series: estados, callbacks, estado expandible, restauración de estado, tamaños y font scale |
 | Contrato de navegación | `src/test` (Robolectric) | Safe Args | Las claves `ARG_*` de los ViewModels coinciden con los `android:name` de `nav_graph.xml` |
@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (587 el 27-dic-2026)
+# Conteo de tests unitarios (595 el 27-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -283,11 +283,16 @@ Medición del 26-dic-2026 (rama `test/pyramid-integration-network`, 584 tests): 
 24-dic (15.638 y 957; antes 15.410 y 953), y 135 de esas instrucciones son de `core.data.network`, que estaba al 0 %. El
 denominador no cambia: la rama solo añade tests. JaCoCo trunca: 15.638 / 23.755 = 65,8 % se muestra como 65 %.
 
-Última medición (27-dic-2026, rama `fix/popular-empty-response`, 587 tests): **65 % de instrucciones** (8.115 de 23.785
+Medición del 27-dic-2026 (rama `fix/popular-empty-response`, 587 tests): **65 % de instrucciones** (8.115 de 23.785
 sin cubrir) y **48 % de ramas** (1.032 de 1.992 sin cubrir). Son 32 instrucciones y 3 ramas más cubiertas que el 26-dic
 (15.670 y 960; antes 15.638 y 957). El denominador crece 30 instrucciones y 2 ramas por el código de producción nuevo, y
 lo que queda sin cubrir baja en 2 y 1 porque desapareció la alternativa inalcanzable de `ErrorMapper`. JaCoCo trunca:
 15.670 / 23.785 = 65,9 % se muestra como 65 %.
+
+Última medición (27-dic-2026, rama `fix/repository-error-handling`, 595 tests): **65 % de instrucciones** (8.115 de
+23.866 sin cubrir) y **48 % de ramas** (1.032 de 1.992 sin cubrir). Lo que queda sin cubrir no cambia: las 81
+instrucciones nuevas de producción (`saveToCache` y el `catch` que relanza la cancelación en la búsqueda) están cubiertas
+(15.751; antes 15.670). JaCoCo trunca: 15.751 / 23.866 = 65,99 % se muestra como 65 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -320,7 +325,7 @@ Cómo leer el reporte:
   de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `movie_details.domain.model` y `favorites.domain.model` están al
   100 % de instrucciones y ramas. Casi completas: `core.data.local.mapper` 98 % y 100 %, `core.data.mapper` 99 % y
-  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 89 % y 100 %. `core.util` queda en 40 %: lo que falta
+  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 90 % y 100 %. `core.util` queda en 40 %: lo que falta
   son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
   `genres.data.repository`, `videos.data.repository` y `movie_details.data.repository` al 100 % de instrucciones
@@ -390,14 +395,9 @@ Cómo leer el reporte:
 - **Detalle sin caché ni red:** queda un esqueleto vacío y el error solo aparece en un Toast. Se revisa en la rama de UI.
 - **`VideosRepositoryImpl` sin TTL:** la caché de videos nunca se refresca (se caracteriza con un test). Un TTL de
   30 minutos como el de Detalle es una decisión de producto; el campo `cachedAt` ya existe.
-- **Fallo al guardar tras una respuesta correcta:** en tres repositorios el guardado está dentro del `try`, así que un
-  fallo de Room descarta la respuesta de la API. Separar el guardado queda pendiente; se decide antes de la rama con
-  Room real.
-  - `VideosRepositoryImpl`: emite `Error` (caracterizado con un test).
-  - `MovieDetailsRepositoryImpl` (`insertMovieDetails`): emite la caché vencida si es legible y, si no, `Error`. Sin
-    test.
-  - `PopularMoviesRepositoryImpl` (`replacePopularMovies`): sin caché emite `Error`; con la caché vencida ya emitida,
-    termina sin entregar el dato nuevo ni avisar. Sin test.
+- **Fallo al leer la caché:** en Populares, Detalle y Videos la lectura de Room está fuera del `try`, y ningún ViewModel
+  usa `catch` en el `Flow`: una excepción al leer no se convierte en `Resource.Error` y cerraría la app. Sin test; se decide
+  en la rama con Room real. Guardar ya no tiene este problema: pasa por `saveToCache`.
 - **Lista vacía en `VideosRepositoryImpl`:** si la API no devuelve videos se emite `Success` vacío (caracterizado con un
   test). Como no se guarda ninguna fila, la caché sigue vacía y cada visita vuelve a consultar la red.
 - **`PagingConfig` de `MoviesByGenreRepositoryImpl`:** `asSnapshot` no distingue sus valores. Con
