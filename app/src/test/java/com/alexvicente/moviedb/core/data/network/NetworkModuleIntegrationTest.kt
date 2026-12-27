@@ -6,6 +6,9 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 
 /**
  * La configuración de NetworkModule que los demás tests REST no ven: MockRestServerRule reemplaza el
@@ -41,5 +44,36 @@ class NetworkModuleIntegrationTest {
 
         assertThat(rest.server.takeRequest().getHeader("Authorization"))
             .isEqualTo("Bearer token-de-prueba")
+    }
+
+    // Caracterización: con el token real, cualquiera que vea el Logcat de un build de debug podría copiarlo.
+    @Test
+    fun whenRestApiIsCalled_theLogShowsTheToken() = runTest {
+        rest.enqueueJson("{}")
+
+        val log = captureHttpLog { rest.api(GenresApi::class.java).getGenres() }
+
+        assertThat(log).contains("Authorization: Bearer token-de-prueba")
+    }
+
+    // HttpLoggingInterceptor escribe en Logcat en un dispositivo y en este Logger de Java en la JVM.
+    private suspend fun captureHttpLog(request: suspend () -> Unit): List<String> {
+        val messages = mutableListOf<String>()
+        val handler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                messages += record.message
+            }
+
+            override fun flush() = Unit
+            override fun close() = Unit
+        }
+        val logger = Logger.getLogger("okhttp3.OkHttpClient")
+        logger.addHandler(handler)
+        try {
+            request()
+        } finally {
+            logger.removeHandler(handler)
+        }
+        return messages
     }
 }
