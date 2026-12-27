@@ -49,6 +49,7 @@ object NetworkModule {
             // Interceptores (orden importa: auth primero, logging después)
             .addInterceptor(authInterceptor)
             .addInterceptor(HttpLoggingInterceptor().apply {
+                redactHeader(NetworkConfig.HEADER_AUTHORIZATION)
                 level = if (NetworkConfig.isLoggingEnabled)
                     HttpLoggingInterceptor.Level.BODY
                 else

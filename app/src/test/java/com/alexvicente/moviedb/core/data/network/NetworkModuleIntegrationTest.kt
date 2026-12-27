@@ -46,14 +46,15 @@ class NetworkModuleIntegrationTest {
             .isEqualTo("Bearer token-de-prueba")
     }
 
-    // Caracterización: con el token real, cualquiera que vea el Logcat de un build de debug podría copiarlo.
+    // Que la cabecera aparezca tapada confirma que el log se está leyendo: con un log vacío no habría token.
     @Test
-    fun whenRestApiIsCalled_theLogShowsTheToken() = runTest {
+    fun whenRestApiIsCalled_theLogHidesTheToken() = runTest {
         rest.enqueueJson("{}")
 
         val log = captureHttpLog { rest.api(GenresApi::class.java).getGenres() }
 
-        assertThat(log).contains("Authorization: Bearer token-de-prueba")
+        assertThat(log).contains("Authorization: ██")
+        assertThat(log.joinToString("\n")).doesNotContain("token-de-prueba")
     }
 
     // HttpLoggingInterceptor escribe en Logcat en un dispositivo y en este Logger de Java en la JVM.
