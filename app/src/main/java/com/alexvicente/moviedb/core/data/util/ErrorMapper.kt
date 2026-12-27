@@ -14,7 +14,7 @@ object ErrorMapper {
         is HttpException          -> mapHttpException(throwable)
         is ApolloHttpException    -> mapApolloHttpException(throwable)
         is ApolloNetworkException -> AppError.Network(Constants.ERROR_NETWORK)
-        is GraphQLDataException   -> AppError.GraphQL(throwable.message ?: Constants.ERROR_UNKNOWN)
+        is GraphQLDataException   -> AppError.GraphQL(Constants.ERROR_SERVER)
         is ApolloException        -> AppError.GraphQL(Constants.ERROR_UNKNOWN)
         is IOException            -> AppError.Network(Constants.ERROR_NETWORK)
         is SQLiteException        -> AppError.Database(Constants.ERROR_DATABASE)

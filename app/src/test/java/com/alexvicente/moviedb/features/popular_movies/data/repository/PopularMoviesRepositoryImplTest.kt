@@ -300,7 +300,7 @@ class PopularMoviesRepositoryImplTest {
 
         repository.getPopularMovies().test {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("Error GraphQL desconocido") }
+            awaitError { message -> assertThat(message).isEqualTo("Error del servidor. Intenta más tarde") }
             awaitComplete()
         }
     }

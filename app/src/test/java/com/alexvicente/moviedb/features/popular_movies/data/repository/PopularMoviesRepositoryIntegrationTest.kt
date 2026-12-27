@@ -103,12 +103,12 @@ class PopularMoviesRepositoryIntegrationTest {
     // -- Errores GraphQL: el HTTP es 200 y el fallo viene en el cuerpo -------------------------
 
     @Test
-    fun whenProxyReturnsOnlyErrors_emitsTheServerMessageAndSavesNothing() = runTest {
+    fun whenProxyReturnsOnlyErrors_emitsServerErrorAndSavesNothing() = runTest {
         graphQl.enqueueJson("""{"data": null, "errors": [{"message": "TMDB no responde"}]}""")
 
         testPopularMovies {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("TMDB no responde") }
+            awaitError { message -> assertThat(message).isEqualTo(Constants.ERROR_SERVER) }
             awaitComplete()
         }
 
@@ -172,7 +172,7 @@ class PopularMoviesRepositoryIntegrationTest {
 
         testPopularMovies {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("Respuesta sin películas") }
+            awaitError { message -> assertThat(message).isEqualTo(Constants.ERROR_SERVER) }
             awaitComplete()
         }
 

@@ -105,10 +105,11 @@ class ErrorMapperTest {
             .isEqualTo(AppError.Network(Constants.ERROR_NETWORK))
     }
 
+    // El mensaje de la excepción es técnico (lo escribe el proxy) y no se muestra al usuario.
     @Test
-    fun whenGraphQLDataException_mapsToGraphQLKeepingItsMessage() {
+    fun whenGraphQLDataException_mapsToGraphQLWithServerMessage() {
         assertThat(ErrorMapper.map(GraphQLDataException("campo inválido")))
-            .isEqualTo(AppError.GraphQL("campo inválido"))
+            .isEqualTo(AppError.GraphQL(Constants.ERROR_SERVER))
     }
 
     @Test
