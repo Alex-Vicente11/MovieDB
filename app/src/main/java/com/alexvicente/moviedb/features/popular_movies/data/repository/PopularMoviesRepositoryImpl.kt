@@ -6,6 +6,7 @@ import com.alexvicente.moviedb.core.data.local.mapper.toEntity
 import com.alexvicente.moviedb.core.data.util.ErrorMapper
 import com.alexvicente.moviedb.core.data.util.GraphQLDataException
 import com.alexvicente.moviedb.core.data.util.Resource
+import com.alexvicente.moviedb.core.data.util.saveToCache
 import com.alexvicente.moviedb.core.data.util.toUserMessage
 import com.alexvicente.moviedb.core.domain.model.Movie
 import com.alexvicente.moviedb.features.popular_movies.domain.repository.PopularMoviesRepository
@@ -70,7 +71,7 @@ class PopularMoviesRepositoryImpl @Inject constructor(
             if (movies.isEmpty()) throw GraphQLDataException("Respuesta sin películas")
 
             val domainMovies = with(ApolloMovieMapper) { movies.map { it.toDomain() } }
-            movieDao.replacePopularMovies(domainMovies.map { it.toEntity(isPopular = true) })
+            saveToCache { movieDao.replacePopularMovies(domainMovies.map { it.toEntity(isPopular = true) }) }
             emit(Resource.Success(domainMovies))
 
         } catch (e: CancellationException) {

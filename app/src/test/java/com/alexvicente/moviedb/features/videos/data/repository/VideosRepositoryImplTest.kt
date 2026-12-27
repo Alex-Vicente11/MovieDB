@@ -238,10 +238,8 @@ class VideosRepositoryImplTest {
     // Tests: la API responde bien pero falla guardar
 
     @Test
-    fun whenInsertFailsAfterApiSucceeds_emitsErrorEvenThoughTheApiResponded() = runTest {
-        // Given
-        // Caracterización: insertVideos esta dentro del try, asi que un fallo al guardar
-        // descarta la respuesta correcta de la API y se emite Error
+    fun whenInsertFailsAfterApiSucceeds_emitsTheFetchedVideos() = runTest {
+        // Given - no poder guardar no debe hacer perder la respuesta (saveToCache registra el fallo)
         coEvery { dao.getVideosByMovieId(movieId) } returns emptyList()
         coEvery { api.getMovieVideos(movieId, any()) } returns response(
             dto(id = "a", key = "ka", name = "Trailer")
@@ -251,12 +249,9 @@ class VideosRepositoryImplTest {
         // When / Then
         repository.getMovieVideos(movieId).test {
             awaitLoading()
-            assertThat(awaitItem()).isEqualTo(
-                Resource.Error<List<Video>>(
-                    message = Constants.ERROR_UNKNOWN,
-                    error = AppError.Unknown(Constants.ERROR_UNKNOWN)
-                )
-            )
+            awaitSuccess { videos ->
+                assertThat(videos).containsExactly(video(id = "a", key = "ka", name = "Trailer"))
+            }
             awaitComplete()
         }
 

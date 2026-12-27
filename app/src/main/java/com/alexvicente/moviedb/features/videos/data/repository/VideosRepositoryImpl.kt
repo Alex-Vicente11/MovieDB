@@ -6,6 +6,7 @@ import com.alexvicente.moviedb.core.data.local.mapper.toEntity
 import com.alexvicente.moviedb.core.data.mapper.MovieMapper.toDomainVideos
 import com.alexvicente.moviedb.core.data.util.ErrorMapper
 import com.alexvicente.moviedb.core.data.util.Resource
+import com.alexvicente.moviedb.core.data.util.saveToCache
 import com.alexvicente.moviedb.core.data.util.toUserMessage
 import com.alexvicente.moviedb.features.videos.data.remote.api.VideosApi
 import com.alexvicente.moviedb.features.videos.domain.model.Video
@@ -34,7 +35,7 @@ class VideosRepositoryImpl @Inject constructor(
 
         try {
             val videos = api.getMovieVideos(movieId = movieId).results.toDomainVideos()
-            videosDao.insertVideos(videos.toEntity(movieId))
+            saveToCache { videosDao.insertVideos(videos.toEntity(movieId)) }
             emit(Resource.Success(videos))
         } catch (e: CancellationException) {
             throw e

@@ -459,23 +459,23 @@ class PopularMoviesRepositoryImplTest {
     }
 
     // Tests: el proxy responde bien pero falla guardar
-    // Caracterización: replacePopularMovies está dentro del try, así que un fallo al guardar descarta la respuesta.
+    // No poder guardar no debe hacer perder la respuesta: se emite igual (saveToCache registra el fallo).
 
     @Test
-    fun whenSavingFailsAndNoCache_emitsErrorEvenThoughTheProxyResponded() = runTest {
+    fun whenSavingFailsAndNoCache_emitsTheFreshMovies() = runTest {
         setupEmptyCache()
         coEvery { mockApolloCall.execute() } returns buildSuccessResponse(buildPopularMovies(5))
         coEvery { mockDao.replacePopularMovies(any()) } throws IllegalStateException("disk full")
 
         repository.getPopularMovies().test {
             awaitLoading()
-            awaitError { message -> assertThat(message).isEqualTo("Error desconocido. Intenta de nuevo.") }
+            awaitSuccess { movies -> assertThat(movies).hasSize(5) }
             awaitComplete()
         }
     }
 
     @Test
-    fun whenSavingFailsAndCacheIsExpired_completesWithoutEmittingTheFreshMovies() = runTest {
+    fun whenSavingFailsAndCacheIsExpired_emitsTheFreshMoviesAfterTheCache() = runTest {
         setupExpiredCache(size = 3)
         coEvery { mockApolloCall.execute() } returns buildSuccessResponse(buildPopularMovies(5))
         coEvery { mockDao.replacePopularMovies(any()) } throws IllegalStateException("disk full")
@@ -483,6 +483,7 @@ class PopularMoviesRepositoryImplTest {
         repository.getPopularMovies().test {
             awaitLoading()
             awaitSuccess { movies -> assertThat(movies).hasSize(3) }
+            awaitSuccess { movies -> assertThat(movies).hasSize(5) }
             awaitComplete()
         }
     }
