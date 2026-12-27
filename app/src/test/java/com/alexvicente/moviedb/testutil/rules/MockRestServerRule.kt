@@ -18,10 +18,13 @@ class MockRestServerRule : ExternalResource() {
 
     val server = MockWebServer()
 
-    val client: OkHttpClient = NetworkModule.provideOkHttpClient(
-        authInterceptor = AuthInterceptor("token-de-prueba"),
-        certificatePinner = NetworkModule.provideCertificatePinner()
-    )
+    // lazy: server.url() necesita el servidor ya iniciado. El interceptor solo añade el token a ese host.
+    val client: OkHttpClient by lazy {
+        NetworkModule.provideOkHttpClient(
+            authInterceptor = AuthInterceptor("token-de-prueba", tmdbHost = server.url("/").host),
+            certificatePinner = NetworkModule.provideCertificatePinner()
+        )
+    }
 
     override fun before() {
         server.start()
