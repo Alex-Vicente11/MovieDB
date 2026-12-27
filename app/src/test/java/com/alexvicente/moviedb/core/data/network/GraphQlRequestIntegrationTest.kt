@@ -21,13 +21,24 @@ class GraphQlRequestIntegrationTest {
         graphQl.apolloClient.query(PopularMoviesQuery(page = page)).execute()
     }
 
-    // Es parte del contrato: el proxy usa el mismo token de TMDB para pedir las películas populares.
+    // Caracterización: el token sale hacia el proxy sin que haga falta. El proxy pide las películas a TMDB
+    // con su propio token y no lee esta cabecera.
     @Test
     fun whenQueryIsSent_requestCarriesTheToken() = runTest {
         queryPage(1)
 
         assertThat(graphQl.server.takeRequest().getHeader("Authorization"))
             .isEqualTo("Bearer token-de-prueba")
+    }
+
+    // Caracterización: Apollo ya envía su Accept, y AuthInterceptor añade otro.
+    @Test
+    fun whenQueryIsSent_requestCarriesTwoAcceptHeaders() = runTest {
+        queryPage(1)
+
+        val accept = graphQl.server.takeRequest().headers.values("Accept")
+        assertThat(accept).hasSize(2)
+        assertThat(accept.last()).isEqualTo("application/json")
     }
 
     // Página 3 y no 1: el esquema del proxy usa 1 por defecto, y ocultaría una variable perdida.
