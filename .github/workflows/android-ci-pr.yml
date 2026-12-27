@@ -27,10 +27,10 @@ jobs:
           key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: robolectric-
 
+      # Sin TMDB_TOKEN a proposito: ningun paso lo necesita y el repositorio es publico
       - name: Prepare SDK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          echo "TMDB_TOKEN=${{ secrets.TMDB_TOKEN }}" >> local.properties
           chmod +x gradlew
 
       - name: Lint
@@ -51,13 +51,6 @@ jobs:
         with:
           name: test-results
           path: '**/build/test-results/**/*.xml'
-          if-no-files-found: ignore
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-debug
-          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: ignore
 
       - name: Upload coverage report
