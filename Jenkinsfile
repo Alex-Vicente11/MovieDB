@@ -12,14 +12,10 @@ pipeline {
             }
         }
 
+        // Sin TMDB_TOKEN a proposito: ningun paso lo necesita
         stage('Prepare SDK') {
             steps {
-                withCredentials([string(credentialsId: 'tmdb-token', variable: 'TMDB_TOKEN')]) {
-                    sh '''
-                echo "sdk.dir=$ANDROID_HOME" > local.properties
-                echo "TMDB_TOKEN=$TMDB_TOKEN" >> local.properties
-            '''
-                }
+                sh 'echo "sdk.dir=$ANDROID_HOME" > local.properties'
                 sh 'chmod +x gradlew'
             }
         }
@@ -52,7 +48,6 @@ pipeline {
     post {
         always {
             junit allowEmptyResults: true, testResults: '**/build/test-results/**/*.xml'
-            archiveArtifacts artifacts: '**/build/outputs/apk/debug/*.apk', fingerprint: true, allowEmptyArchive: true
         }
         success {
             echo 'Pipeline completado exitosamente!!'
