@@ -5,6 +5,8 @@ import com.alexvicente.moviedb.core.data.util.Resource
 import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.search.data.remote.api.SearchApi
 import com.google.common.truth.Truth.assertThat
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -15,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import kotlin.coroutines.cancellation.CancellationException
 
 class SearchRepositoryImplTest {
 
@@ -222,6 +225,23 @@ class SearchRepositoryImplTest {
             assertThat(error).isInstanceOf(Resource.Error::class.java)
             assertThat((error as Resource.Error).message)
                 .isEqualTo(Constants.ERROR_NETWORK)     // ← actualizado
+            awaitComplete()
+        }
+    }
+
+    // Tests: cancelacion
+
+    // Caracterización: es el único repositorio que no relanza CancellationException, así que la trata como un error.
+    @Test
+    fun whenApiIsCancelled_emitsErrorInsteadOfPropagatingTheCancellation() = runTest {
+        val cancelledApi = mockk<SearchApi>()
+        coEvery { cancelledApi.searchMovies(any(), any(), any()) } throws CancellationException("cancelled")
+
+        SearchRepositoryImpl(cancelledApi).searchMovies("test").test {
+            assertThat(awaitItem()).isInstanceOf(Resource.Loading::class.java)
+            val error = awaitItem()
+            assertThat(error).isInstanceOf(Resource.Error::class.java)
+            assertThat((error as Resource.Error).message).isEqualTo(Constants.ERROR_UNKNOWN)
             awaitComplete()
         }
     }

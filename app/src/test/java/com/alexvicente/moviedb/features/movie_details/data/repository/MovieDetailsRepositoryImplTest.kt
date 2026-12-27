@@ -180,6 +180,35 @@ class MovieDetailsRepositoryImplTest {
         }
     }
 
+    // Tests: la API responde bien pero falla guardar
+    // Caracterización: insertMovieDetails está dentro del try, así que un fallo al guardar descarta la respuesta.
+
+    @Test
+    fun whenSavingFailsAndNoCache_emitsErrorEvenThoughTheApiResponded() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns null
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto()
+        coEvery { mockDao.insertMovieDetails(any()) } throws IllegalStateException("disk full")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitError { message -> assertThat(message).isEqualTo("Error desconocido. Intenta de nuevo.") }
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun whenSavingFailsAndCacheIsExpired_emitsTheOldDetailsInsteadOfTheFreshOnes() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } returns createCachedEntity(cachedAt = expiredCacheTime)
+        coEvery { api.getMovieDetails(movieId, any()) } returns createDto(title = "Fresh Inception")
+        coEvery { mockDao.insertMovieDetails(any()) } throws IllegalStateException("disk full")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            awaitSuccess { details -> assertThat(details.title).isEqualTo("Cached Inception") }
+            awaitComplete()
+        }
+    }
+
     // Tests: mapeo de datos
 
     @Test
