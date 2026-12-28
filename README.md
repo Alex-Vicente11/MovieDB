@@ -134,7 +134,7 @@ El proyecto cuenta con tres niveles de testing:
 
 | Tipo | Herramientas | Cobertura |
 |---|---|---|
-| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | ~20% |
+| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | 66 % de instrucciones |
 | Unit tests con contexto Android | Robolectric | Incluido |
 | Instrumentados | Espresso, Hilt Testing, MockK Android | Fragmentos principales |
 
@@ -229,7 +229,7 @@ Android (Apollo Kotlin) → Proxy Flask/Strawberry (Render) → TMDB REST API
 ### Beneficios de infraestructura demostrados (no solo teóricos)
 
 - **Selección de campos** — el cliente pide exactamente los campos que la pantalla necesita (`id`, `title`, `posterPath`), sin los ~20 campos adicionales que TMDB devuelve por defecto.
-- **Un solo round-trip para datos anidados** — géneros se resuelven dentro de la misma query (`popularMovies { genres { name } } }`), evitando una segunda llamada REST a `/genre/movie/list`.
+- **Un solo round-trip para datos anidados** — el proxy resuelve los géneros dentro de la misma query (`popularMovies { genres { name } }`), sin una segunda llamada REST a `/genre/movie/list`. La app no los pide: no los muestra, y un fallo al obtenerlos anularía toda la lista.
 - **Problema N+1 identificado y resuelto** — el resolver de géneros originalmente repetía la llamada a TMDB por cada película. Se resolvió con un cache en memoria con TTL de 1 hora, verificado empíricamente con logging temporal (1 sola llamada real en vez de 20 por página).
 
 ### Hallazgo técnico: incompatibilidad de spec entre Strawberry y Apollo Kotlin
@@ -462,7 +462,7 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 
 ## Deuda técnica conocida
 
-- Cobertura de tests: ~20% (objetivo: 60% en v1.1)
+- Cobertura de unit tests: 66 % de instrucciones y 48 % de ramas; ver [Testing.md](docs/testing/Testing.md).
 - Tests instrumentados pendientes: `MovieDetailsFragment`, `SearchFragment`, `VideosFragment`
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
 - `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
