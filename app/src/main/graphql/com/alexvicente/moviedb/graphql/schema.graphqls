@@ -7,7 +7,7 @@ type Movie {
   id: Int!
   title: String!
   overview: String!
-  posterPath: String!
+  posterPath: String
   backdropPath: String
   releaseDate: String!
   voteAverage: Float!

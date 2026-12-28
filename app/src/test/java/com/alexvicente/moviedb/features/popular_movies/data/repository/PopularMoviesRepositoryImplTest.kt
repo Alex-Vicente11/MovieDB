@@ -89,8 +89,7 @@ class PopularMoviesRepositoryImplTest {
                 releaseDate = "2024-01-01",
                 voteAverage = 7.0 + i * 0.1,
                 voteCount = 1000 * i,
-                popularity = 100.0 - i,
-                genres = emptyList()
+                popularity = 100.0 - i
             )
         }
 
@@ -395,8 +394,7 @@ class PopularMoviesRepositoryImplTest {
             releaseDate = "2010-07-16",
             voteAverage = 8.8,
             voteCount = 30000,
-            popularity = 100.0,
-            genres = emptyList()
+            popularity = 100.0
         )
         coEvery { mockApolloCall.execute() } returns buildSuccessResponse(listOf(apiMovie))
 

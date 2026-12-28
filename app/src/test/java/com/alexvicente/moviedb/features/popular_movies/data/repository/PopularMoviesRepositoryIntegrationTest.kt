@@ -77,11 +77,10 @@ class PopularMoviesRepositoryIntegrationTest {
         validate: suspend TurbineTestContext<Resource<List<Movie>>>.() -> Unit
     ) = repository.getPopularMovies().test(timeout = 15.seconds, validate = validate)
 
-    private fun movieJson(id: Int, backdropPath: String) = """
+    private fun movieJson(id: Int, backdropPath: String, posterPath: String = "\"/poster.jpg\"") = """
         {"id": $id, "title": " El origen ", "overview": "Un ladrón de sueños",
-         "posterPath": "/poster.jpg", "backdropPath": $backdropPath, "releaseDate": "2010-07-15",
-         "voteAverage": 8.4, "voteCount": 36000, "popularity": 91.5,
-         "genres": [{"id": 28, "name": "Acción"}]}
+         "posterPath": $posterPath, "backdropPath": $backdropPath, "releaseDate": "2010-07-15",
+         "voteAverage": 8.4, "voteCount": 36000, "popularity": 91.5}
     """.trimIndent()
 
     private fun verifyNothingIsSaved() {
@@ -114,6 +113,22 @@ class PopularMoviesRepositoryIntegrationTest {
 
         coVerify(exactly = 1) {
             movieDao.replacePopularMovies(match { saved -> saved.single().id == 27205 })
+        }
+    }
+
+    // Con posterPath obligatorio en schema.graphqls, Apollo rechazaba la respuesta completa por una sola película.
+    @Test
+    fun whenAMovieHasNoPoster_emitsEveryMovie() = runTest {
+        val withPoster = movieJson(1, backdropPath = "null")
+        val withoutPoster = movieJson(2, backdropPath = "null", posterPath = "null")
+        graphQl.enqueueJson("""{"data": {"popularMovies": [$withPoster, $withoutPoster]}}""")
+
+        testPopularMovies {
+            awaitLoading()
+            awaitSuccess { movies ->
+                assertThat(movies.map { it.posterPath }).isEqualTo(listOf("/poster.jpg", null))
+            }
+            awaitComplete()
         }
     }
 

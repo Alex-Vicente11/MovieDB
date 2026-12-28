@@ -8,7 +8,8 @@ import org.junit.Test
 class ApolloMovieMapperTest {
 
     // Constructor verificado con PopularMoviesRepositoryImplTest y schema.graphqls:
-    // posterPath es String! (no nulo) y backdropPath es String? (nulo).
+    // posterPath y backdropPath admiten null. La película sin póster se prueba desde el JSON en
+    // PopularMoviesRepositoryIntegrationTest.
     private fun createApolloMovie(
         id: Int = 1,
         title: String = "Inception",
@@ -28,8 +29,7 @@ class ApolloMovieMapperTest {
         releaseDate = releaseDate,
         voteAverage = voteAverage,
         voteCount = voteCount,
-        popularity = popularity,
-        genres = emptyList()
+        popularity = popularity
     )
 
     // -- PopularMovie.toDomain() ---------------------------------------------------
@@ -106,8 +106,7 @@ class ApolloMovieMapperTest {
             .isEqualTo("  /backdrop.jpg  ")
     }
 
-    // Caracterización: el schema declara posterPath como String!, así que "sin póster" no puede
-    // llegar como null; si el proxy manda "", el dominio conserva "" (no null).
+    // Caracterización: si el proxy manda "" en vez de null, el dominio conserva "".
     @Test
     fun whenPosterPathIsEmpty_posterPathStaysEmptyNotNull() {
         assertThat(createApolloMovie(posterPath = "").toDomain().posterPath).isEmpty()

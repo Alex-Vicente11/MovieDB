@@ -9,9 +9,5 @@ query PopularMovies($page: Int!) {
         voteAverage
         voteCount
         popularity
-        genres {
-            id
-            name
-        }
     }
 }
