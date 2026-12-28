@@ -145,10 +145,11 @@ librerías presentes en ambos classpaths.
   compara completa.
 - **Respuestas:** con un campo mal nombrado Gson no falla, deja `null`, `0` o `false`. Se comprueban todos los campos,
   salvo los que ya cubre un test de contrato, y ninguno usa esos valores, tampoco los booleanos.
-- **Errores:** los de REST se prueban con `GenresRepositoryImpl`, el más simple de los repositorios que piden datos una
-  sola vez: todos ellos usan el mismo Retrofit y el mismo `ErrorMapper` (los tres de Series, a través de `safeApiCall`).
-  Las listas de Paging no pasan por `ErrorMapper`. `ErrorMapperTest` prueba cada rama; aquí se comprueba que la red
-  produce esas excepciones.
+- **Errores:** los de REST se prueban con `GenresRepositoryImpl`, el más simple de los repositorios REST que piden datos
+  una sola vez: Géneros, Búsqueda, Detalle, Videos y los tres de Series, que pasan por `safeApiCall`. Todos usan el mismo
+  Retrofit y el mismo `ErrorMapper`. Quedan fuera las listas de Paging, que no pasan por `ErrorMapper`, y Populares, que
+  usa Apollo: sus errores están en `PopularMoviesRepositoryIntegrationTest`. `ErrorMapperTest` prueba cada rama; aquí se
+  comprueba que la red produce esas excepciones.
 - **Tiempos:** los timeouts se acortan con `client.newBuilder()`, nunca se esperan los reales. Con Turbine se pasa
   `timeout = 15.seconds`: los 3 segundos por defecto son pocos para una conexión real en un CI lento.
 - **Servidor caído:** se simula con `server.shutdown()` antes de la llamada.
@@ -340,16 +341,20 @@ Cómo leer el reporte:
   de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `movie_details.domain.model` y `favorites.domain.model` están al
   100 % de instrucciones y ramas. Casi completas: `core.data.local.mapper` 98 % y 100 %, `core.data.mapper` 99 % y
-  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 90 % y 100 %. `core.util` queda en 40 %: lo que falta
-  son `loadUrl` y los helpers de `View`, que dependen de Android.
+  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 90 % y 100 % (medido en
+  `fix/repository-error-handling`; 89 % y 98 % en `test/pyramid-integration-network`). `core.util` queda en 40 %: lo que
+  falta son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
   `genres.data.repository`, `videos.data.repository` y `movie_details.data.repository` al 100 % de instrucciones
   (y al 100 % de ramas en `videos` y `movie_details`, que son las que tienen ramas); `popular_movies.data.repository`
-  99 % y 87 % (97 % y 77 % antes de los tests de integración de red) y `tv_series.data.repository` 96 % y 50 %.
+  99 % y 87 % (medido en `fix/popular-empty-response`; 97 % y 77 % antes de los tests de integración de red y 99 % y
+  86 % después) y `tv_series.data.repository` 96 % y 50 %.
   `favorites`, `genres` y `videos` subieron del 0 %. Un 100 % de JaCoCo no demuestra que el código se ejecute: estos
   repositorios se verifican con mutaciones.
-- **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 93 % y 50 %,
-  `core.data.network.interceptor` y todos los paquetes `data.remote.api` al 100 % de instrucciones.
+- **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 93 % y 50 %
+  (medido en `fix/network-hardening`; 95 % y 50 % al cerrar esta rama). Baja porque `provideAuthInterceptor()`, sin cubrir
+  a propósito, ocupa 3 instrucciones más. `core.data.network.interceptor` y todos los paquetes `data.remote.api` están al
+  100 % de instrucciones.
 - **Restos que no son huecos** (revisados clase por clase en el reporte):
   - `SafeApiCall.kt` sale al 0 % porque la función es `inline`: el compilador copia su cuerpo en quien la llama y
     el original nunca se ejecuta, aunque su comportamiento esté probado.
