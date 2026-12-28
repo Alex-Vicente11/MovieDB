@@ -176,7 +176,7 @@ La feature **Series de TV** está construida con Jetpack Compose dentro de una a
 | El dominio no formatea ni conoce URLs de imágenes | Etiquetas y URLs viven en presentación |
 | Los datos ausentes se normalizan en el mapper | La UI solo decide mostrarlos u ocultarlos; la calificación se decide por `vote_count` |
 | Fechas con `SimpleDateFormat` estricto y en el idioma del contenido (`es-MX`) | `minSdk 24`: `java.time` existe desde la API 26; un parser permisivo aceptaría fechas imposibles |
-| Coil usa su propio cliente HTTP | El `OkHttpClient` compartido añade el token de TMDB a cada petición |
+| Coil usa su propio cliente HTTP | El `OkHttpClient` compartido está configurado para las APIs (cabeceras de TMDB, certificate pinning y log del cuerpo), no para descargar imágenes |
 | `safeApiCall` en `core` | Un solo lugar para traducir excepciones a `Resource`, relanzando `CancellationException` |
 
 ### Hallazgos durante el desarrollo
@@ -388,6 +388,7 @@ Además del Certificate Pinning documentado en la sección de GraphQL/Apollo (qu
 
 - El token de TMDB para el flujo de **películas populares** nunca llega al cliente Android — vive únicamente en el `.env` del proxy desplegado en Render.
 - Los flujos restantes (`movieDetail`, videos, búsqueda y Series) siguen consumiendo TMDB directo vía Retrofit, con el token en `BuildConfig.TMDB_TOKEN` — ver nota en Deuda técnica.
+- `AuthInterceptor` envía ese token solo a `api.themoviedb.org`, nunca al proxy, y el log de OkHttp lo oculta con `redactHeader`.
 - `EncryptedSharedPreferences` se evaluó para este proyecto, pero no aplica aquí: protege secretos guardados en runtime (p. ej. un JWT de sesión tras un login), no un valor que ya nace hardcodeado en el binario compilado como `BuildConfig`. Se reserva para otro proyecto con autenticación real de usuario.
 
 ---
@@ -466,7 +467,6 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
 - `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
 - Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling)
-- `AuthInterceptor` agrega `Authorization` y `Accept` a **todas** las peticiones del `OkHttpClient` compartido, incluidas las de GraphQL al proxy. Acotarlo por host.
 - Tests de las pantallas Compose (`createComposeRule()`) pendientes.
 - El espacio bajo el `BottomNavigationView` en la lista de series es un valor provisional (80 dp); igualarlo al de las pantallas XML.
 - Kotlin 2.0.21, AGP 8.6.0 y el BOM de Compose 2025.04.01 quedaron atrás: Coil está fijado en una versión anterior. Migrarlos en conjunto.

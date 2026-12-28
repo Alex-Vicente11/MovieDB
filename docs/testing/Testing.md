@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (595 el 27-dic-2026)
+# Conteo de tests unitarios (599 el 27-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -135,8 +135,9 @@ librerías presentes en ambos classpaths.
 - **Configuración real, otro host:** `MockRestServerRule` y `MockGraphQlServerRule` (en `testutil.rules`) parten del
   cliente, el Retrofit y el `ApolloClient` que crea `NetworkModule` y solo cambian el host con `newBuilder()`. Un
   Retrofit armado en el test pasaría aunque el de producción estuviera mal configurado.
-- **Nunca el token real:** las reglas usan `AuthInterceptor("token-de-prueba")` y no `provideAuthInterceptor()`. En
-  `debug` el logging imprime la cabecera `Authorization`, y los XML de resultados se publican como artefacto del CI.
+- **Nunca el token real:** las reglas usan `AuthInterceptor("token-de-prueba")` y no `provideAuthInterceptor()`. El log
+  ya oculta la cabecera `Authorization`, pero una aserción que falla imprime el valor recibido, y los XML de resultados
+  se publican como artefacto del CI.
 - **Lo que la regla reemplaza se prueba aparte:** la URL base de TMDB, la del proxy y los timeouts de 30 segundos
   (`NetworkModuleIntegrationTest` y `GraphQlRequestIntegrationTest`). El test de la URL del proxy corta la petición en
   un interceptor: ningún test sale a la red.
@@ -144,15 +145,21 @@ librerías presentes en ambos classpaths.
   compara completa.
 - **Respuestas:** con un campo mal nombrado Gson no falla, deja `null`, `0` o `false`. Se comprueban todos los campos,
   salvo los que ya cubre un test de contrato, y ninguno usa esos valores, tampoco los booleanos.
-- **Errores:** los de REST se prueban con una sola API, porque el camino Retrofit, `safeApiCall` y `ErrorMapper` es el
-  mismo en todas. `ErrorMapperTest` prueba cada rama; aquí se comprueba que la red produce esas excepciones.
+- **Errores:** los de REST se prueban con `GenresRepositoryImpl`, el más simple de los repositorios que piden datos una
+  sola vez: todos ellos usan el mismo Retrofit y el mismo `ErrorMapper` (los tres de Series, a través de `safeApiCall`).
+  Las listas de Paging no pasan por `ErrorMapper`. `ErrorMapperTest` prueba cada rama; aquí se comprueba que la red
+  produce esas excepciones.
 - **Tiempos:** los timeouts se acortan con `client.newBuilder()`, nunca se esperan los reales. Con Turbine se pasa
   `timeout = 15.seconds`: los 3 segundos por defecto son pocos para una conexión real en un CI lento.
 - **Servidor caído:** se simula con `server.shutdown()` antes de la llamada.
 - **Logs:** cuando el log es la única señal de un fallo, se planta un `Timber.Tree` que recoge solo `WARN` y se retira en
   `@After`. Así el test falla también si el nivel baja a uno que `ReleaseTree` descarta.
-- **La cabecera `Authorization` en Apollo es intencional:** el proxy usa el mismo token de TMDB para pedir las películas
-  populares.
+- **El token solo va a TMDB:** `AuthInterceptor` añade sus cabeceras únicamente a `api.themoviedb.org`. El proxy usa su
+  propio token y no lee el de la app. `MockRestServerRule` pasa al interceptor el host de MockWebServer; con el host por
+  defecto, las peticiones de `MockGraphQlServerRule` salen sin token, como en producción.
+- **El log de OkHttp:** en la JVM, `HttpLoggingInterceptor` escribe en el `Logger` de Java `okhttp3.OkHttpClient`; se lee
+  con un `Handler`. El test comprueba que la cabecera aparece tapada, no solo que falta el token: con un log vacío
+  también faltaría.
 - **Sin cubrir:** el certificate pinning, porque MockWebServer responde por HTTP en `localhost`.
 
 ## Tests de UI Compose
@@ -289,10 +296,15 @@ sin cubrir) y **48 % de ramas** (1.032 de 1.992 sin cubrir). Son 32 instruccione
 lo que queda sin cubrir baja en 2 y 1 porque desapareció la alternativa inalcanzable de `ErrorMapper`. JaCoCo trunca:
 15.670 / 23.785 = 65,9 % se muestra como 65 %.
 
-Última medición (27-dic-2026, rama `fix/repository-error-handling`, 595 tests): **65 % de instrucciones** (8.115 de
+Medición del 27-dic-2026 (rama `fix/repository-error-handling`, 595 tests): **65 % de instrucciones** (8.115 de
 23.866 sin cubrir) y **48 % de ramas** (1.032 de 1.992 sin cubrir). Lo que queda sin cubrir no cambia: las 81
 instrucciones nuevas de producción (`saveToCache` y el `catch` que relanza la cancelación en la búsqueda) están cubiertas
 (15.751; antes 15.670). JaCoCo trunca: 15.751 / 23.866 = 65,99 % se muestra como 65 %.
+
+Última medición (27-dic-2026, rama `fix/network-hardening`, 599 tests): **66 % de instrucciones** (8.118 de 23.899 sin
+cubrir) y **48 % de ramas** (1.032 de 1.994 sin cubrir). Son 33 instrucciones y 2 ramas nuevas de producción (el filtro
+por host y `redactHeader`), y solo 3 instrucciones quedan sin cubrir: `provideAuthInterceptor()` creció al usar un
+parámetro por defecto (ver Restos). JaCoCo trunca: 15.781 / 23.899 = 66,03 % se muestra como 66 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -333,7 +345,7 @@ Cómo leer el reporte:
   99 % y 87 % (97 % y 77 % antes de los tests de integración de red) y `tv_series.data.repository` 96 % y 50 %.
   `favorites`, `genres` y `videos` subieron del 0 %. Un 100 % de JaCoCo no demuestra que el código se ejecute: estos
   repositorios se verifican con mutaciones.
-- **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 95 % y 50 %,
+- **Capa de red (rama `test/pyramid-integration-network`):** `core.data.network` 93 % y 50 %,
   `core.data.network.interceptor` y todos los paquetes `data.remote.api` al 100 % de instrucciones.
 - **Restos que no son huecos** (revisados clase por clase en el reporte):
   - `SafeApiCall.kt` sale al 0 % porque la función es `inline`: el compilador copia su cuerpo en quien la llama y
@@ -390,8 +402,6 @@ Cómo leer el reporte:
 - **Errores GraphQL en Crashlytics:** `PopularMoviesRepositoryImpl` los registra con `Timber.w`, y `ReleaseTree` los pasa
   a `log()`, que solo se envía junto con un crash o una excepción registrada. Un fallo del proxy sin crash no aparece en el
   panel. Una respuesta sin películas y sin errores tampoco se registra: con caché no deja rastro.
-- **Token en Logcat:** en `debug`, `HttpLoggingInterceptor` con nivel `BODY` imprime la cabecera `Authorization`. Se evita
-  con `redactHeader("Authorization")`. En `release` el nivel es `NONE`.
 - **Detalle sin caché ni red:** queda un esqueleto vacío y el error solo aparece en un Toast. Se revisa en la rama de UI.
 - **`VideosRepositoryImpl` sin TTL:** la caché de videos nunca se refresca (se caracteriza con un test). Un TTL de
   30 minutos como el de Detalle es una decisión de producto; el campo `cachedAt` ya existe.
