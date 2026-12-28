@@ -87,7 +87,7 @@ class PopularMoviesFragment: Fragment() {
     }
 
     private fun setupListeners() {
-        // vuelve automáticamente a películas populares (ver setupRealtimeSearch)
+        binding.btnRetry.setOnClickListener { viewModel.retry() }
     }
 
     private fun setupRealtimeSearch() {
@@ -132,7 +132,7 @@ class PopularMoviesFragment: Fragment() {
     private fun showLoading() {
         binding.progressBar.visibility = View.VISIBLE
         binding.recyclerView.visibility = View.GONE
-        binding.tvError.visibility = View.GONE
+        binding.layoutError.visibility = View.GONE
         binding.tvEmpty.visibility = View.GONE
     }
 
@@ -142,7 +142,7 @@ class PopularMoviesFragment: Fragment() {
 
     private fun showMovies(movies: List<Movie>) {
         binding.recyclerView.visibility = View.VISIBLE
-        binding.tvError.visibility = View.GONE
+        binding.layoutError.visibility = View.GONE
         binding.tvEmpty.visibility = View.GONE
         adapter.updateMovies(movies)
     }
@@ -150,13 +150,13 @@ class PopularMoviesFragment: Fragment() {
     private fun showError(message: String) {
         binding.recyclerView.visibility = View.GONE
         binding.tvEmpty.visibility = View.GONE
-        binding.tvError.visibility = View.VISIBLE
+        binding.layoutError.visibility = View.VISIBLE
         binding.tvError.text = message
     }
 
     private fun showEmpty() {
         binding.recyclerView.visibility = View.GONE
-        binding.tvError.visibility = View.GONE
+        binding.layoutError.visibility = View.GONE
         binding.tvEmpty.visibility = View.VISIBLE
     }
 

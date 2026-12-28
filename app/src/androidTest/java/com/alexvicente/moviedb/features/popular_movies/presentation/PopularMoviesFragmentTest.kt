@@ -1,11 +1,13 @@
 package com.alexvicente.moviedb.features.popular_movies.presentation
 
+import androidx.annotation.IdRes
 import androidx.navigation.testing.TestNavHostController
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.clearText
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.typeText
 import androidx.test.espresso.assertion.ViewAssertions.matches
@@ -100,6 +102,20 @@ class PopularMoviesFragmentTest {
         navHostController = navController
     )
 
+    /**
+     * Con targetSdk 36 la ventana no se encoge al abrir el teclado, así que un mensaje centrado
+     * queda tapado mientras se busca. Se comprueba la posición y no el teclado, que depende de la
+     * configuración del emulador. Pensado para pantalla vertical.
+     */
+    private fun assertIsInUpperHalfOfTheScreen(@IdRes viewId: Int) {
+        onView(withId(viewId)).check { view, noViewFoundException ->
+            if (noViewFoundException != null) throw noViewFoundException
+            val location = IntArray(2)
+            view.getLocationInWindow(location)
+            assertThat(location[1] + view.height).isLessThan(view.rootView.height / 2)
+        }
+    }
+
     // TESTS DE ESTADO DE CARGA
     @Test
     fun whenFragmentLaunched_progressBarIsInitiallyVisible() {
@@ -179,6 +195,91 @@ class PopularMoviesFragmentTest {
         // waitForView espera al debounce (500 ms) y a la corrutina sin dormir un tiempo fijo
         waitForView(withId(R.id.tvEmpty))
         onView(withId(R.id.recyclerView)).check(matches(not(isDisplayed())))
+        // La petición funcionó: repetirla daría lo mismo, así que no se ofrece reintentar
+        onView(withId(R.id.btnRetry)).check(matches(not(isDisplayed())))
+    }
+
+    // TESTS DE REINTENTO
+
+    @Test
+    fun whenRetryClickedAfterPopularError_popularMoviesAreReloaded() {
+        // Given - la primera carga falla y la segunda funciona
+        every { popularMoviesRepository.getPopularMovies() } returnsMany listOf(
+            flowOf(Resource.Error(Constants.ERROR_NETWORK)),
+            flowOf(Resource.Success(MovieFactory.createMovieList(5)))
+        )
+        launchFragment()
+        onView(withId(R.id.btnRetry)).check(matches(isDisplayed()))
+
+        // When
+        onView(withId(R.id.btnRetry)).perform(click())
+
+        // Then
+        onView(withId(R.id.recyclerView)).check(matches(isDisplayed()))
+        onView(withId(R.id.layoutError)).check(matches(not(isDisplayed())))
+        verify(exactly = 2) { popularMoviesRepository.getPopularMovies() }
+    }
+
+    @Test
+    fun whenRetryClickedAfterSearchError_theSameSearchIsRepeated() {
+        // Given - populares carga bien; la búsqueda falla una vez y después funciona
+        every { popularMoviesRepository.getPopularMovies() } returns flowOf(
+            Resource.Success(MovieFactory.createMovieList(5))
+        )
+        every { searchRepository.searchMovies("Batman") } returnsMany listOf(
+            flowOf(Resource.Error(Constants.ERROR_NETWORK)),
+            flowOf(Resource.Success(MovieFactory.createMovieList(2)))
+        )
+        launchFragment()
+
+        // El teclado se cierra para no depender de él: la posición del botón la cubre otro test
+        onView(withId(R.id.etSearch)).perform(click(), replaceText("Batman"), closeSoftKeyboard())
+        waitForView(withId(R.id.btnRetry))
+
+        // When
+        onView(withId(R.id.btnRetry)).perform(click())
+
+        // Then - se repite la búsqueda; populares solo se pidió al abrir la pantalla
+        onView(withId(R.id.recyclerView)).check(matches(isDisplayed()))
+        onView(withId(R.id.layoutError)).check(matches(not(isDisplayed())))
+        verify(exactly = 2) { searchRepository.searchMovies("Batman") }
+        verify(exactly = 1) { popularMoviesRepository.getPopularMovies() }
+    }
+
+    // TESTS DE POSICIÓN (los mensajes no quedan detrás del teclado)
+
+    @Test
+    fun whenErrorIsShown_retryButtonStaysInTheUpperHalfOfTheScreen() {
+        // Given
+        every { popularMoviesRepository.getPopularMovies() } returns flowOf(
+            Resource.Error(Constants.ERROR_NETWORK)
+        )
+
+        // When
+        launchFragment()
+
+        // Then
+        onView(withId(R.id.btnRetry)).check(matches(isDisplayed()))
+        assertIsInUpperHalfOfTheScreen(R.id.btnRetry)
+    }
+
+    @Test
+    fun whenSearchHasNoResults_messageStaysInTheUpperHalfOfTheScreen() {
+        // Given
+        every { popularMoviesRepository.getPopularMovies() } returns flowOf(
+            Resource.Success(MovieFactory.createMovieList(3))
+        )
+        every { searchRepository.searchMovies(any()) } returns flowOf(
+            Resource.Success(emptyList())
+        )
+
+        // When
+        launchFragment()
+        onView(withId(R.id.etSearch)).perform(click(), replaceText("xy"))
+        waitForView(withId(R.id.tvEmpty))
+
+        // Then
+        assertIsInUpperHalfOfTheScreen(R.id.tvEmpty)
     }
 
     // TESTS DE BÚSQUEDA
