@@ -27,6 +27,7 @@ import org.junit.Test
  *   - Traducir Resource<List<Movie>> -> MainUiState
  *   - Manejar lista vacía como MainUiState.Empty (solo en searchMovies)
  *   - Mantener un único Job activo: una carga nueva cancela la anterior
+ *   - Repetir la última carga con retry(), solo si falló
  *   - Exponer el estado correcto en uiState: StateFlow
  *
  * Herramientas
@@ -393,5 +394,149 @@ class MainViewModelTest {
         val state = viewModel.uiState.value
         assertThat(state).isInstanceOf(MainUiState.Success::class.java)
         assertThat((state as MainUiState.Success).movies).hasSize(3)
+    }
+
+    // retry - REPITE LA ÚLTIMA CARGA
+
+    @Test
+    fun whenRetryAfterPopularError_reloadsPopularMovies() = runTest {
+        // Given - populares falla
+        fakePopularMoviesRepository.shouldReturnError = true
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+
+        viewModel.uiState.test {
+            assertThat(awaitItem()).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+
+            // When - vuelve la conexión y el usuario reintenta
+            val movies = MovieFactory.createMovieList(5)
+            fakePopularMoviesRepository.shouldReturnError = false
+            fakePopularMoviesRepository.movies = movies
+            viewModel.retry()
+            advanceUntilIdle()
+
+            // Then
+            assertThat(awaitItem()).isEqualTo(MainUiState.Loading)
+            assertThat(awaitItem()).isEqualTo(MainUiState.Success(movies))
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(2)
+        assertThat(fakeSearchRepository.requested).isEmpty()
+    }
+
+    @Test
+    fun whenRetryAfterSearchError_repeatsTheSameQuery() = runTest {
+        // Given - populares cargó bien y después falla la búsqueda
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+        fakeSearchRepository.respondTo("batman", flowOf(ResourceFactory.networkError()))
+        viewModel.searchMovies("batman")
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+
+        // When
+        val movies = MovieFactory.createMovieList(2)
+        fakeSearchRepository.respondTo("batman", flowOf(ResourceFactory.successMovies(movies)))
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Then - se repite la búsqueda, no populares
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Success(movies))
+        assertThat(fakeSearchRepository.requested).containsExactly("batman", "batman")
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(1)
+    }
+
+    @Test
+    fun whenPopularFailsAfterASearch_retryReloadsPopular() = runTest {
+        // Given - una búsqueda correcta y, al borrar el texto, falla populares
+        fakeSearchRepository.respondTo(
+            "batman",
+            flowOf(ResourceFactory.successMovies(MovieFactory.createMovieList(2)))
+        )
+        viewModel.searchMovies("batman")
+        advanceUntilIdle()
+        fakePopularMoviesRepository.shouldReturnError = true
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+
+        // When
+        val movies = MovieFactory.createMovieList(5)
+        fakePopularMoviesRepository.shouldReturnError = false
+        fakePopularMoviesRepository.movies = movies
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Then - se repite populares, no la búsqueda anterior
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Success(movies))
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(2)
+        assertThat(fakeSearchRepository.requested).containsExactly("batman")
+    }
+
+    // Se comprueba el estado y no el número de llamadas: con dos retry() seguidos, loadJob cancela
+    // la primera carga antes de que arranque, así que el conteo pasaría aunque faltara el Loading.
+    @Test
+    fun whenRetryIsCalled_showsLoadingBeforeTheLoadStarts() = runTest {
+        // Given
+        fakePopularMoviesRepository.shouldReturnError = true
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+
+        // When - sin advanceUntilIdle(): la carga todavía no ha corrido
+        viewModel.retry()
+
+        // Then
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Loading)
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(1)
+    }
+
+    @Test
+    fun whenRetryFailsAgain_returnsToErrorAndCanRetryTheSameSearch() = runTest {
+        // Given - la búsqueda falla y seguirá fallando
+        fakeSearchRepository.respondTo(
+            "batman",
+            flowOf(ResourceFactory.loading(), ResourceFactory.networkError())
+        )
+        viewModel.searchMovies("batman")
+        advanceUntilIdle()
+
+        viewModel.uiState.test {
+            assertThat(awaitItem()).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+
+            // When - primer reintento, sigue sin conexión
+            viewModel.retry()
+            advanceUntilIdle()
+
+            // Then - se ve el Loading del reintento, y vuelve el Error
+            assertThat(awaitItem()).isEqualTo(MainUiState.Loading)
+            assertThat(awaitItem()).isEqualTo(MainUiState.Error(Constants.ERROR_NETWORK))
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // When - segundo reintento
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Then - sigue repitiendo la misma búsqueda
+        assertThat(fakeSearchRepository.requested).containsExactly("batman", "batman", "batman")
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(0)
+    }
+
+    @Test
+    fun whenRetryIsCalledWithoutError_doesNothing() = runTest {
+        // Given - populares cargó correctamente
+        val movies = MovieFactory.createMovieList(5)
+        fakePopularMoviesRepository.movies = movies
+        viewModel.getPopularMovies()
+        advanceUntilIdle()
+
+        // When
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Then - ni recarga ni parpadeo de estado
+        assertThat(fakePopularMoviesRepository.getPopularMoviesCallCount).isEqualTo(1)
+        assertThat(viewModel.uiState.value).isEqualTo(MainUiState.Success(movies))
     }
 }
