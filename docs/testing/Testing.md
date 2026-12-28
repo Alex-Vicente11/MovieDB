@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (599 el 27-dic-2026)
+# Conteo de tests unitarios (600 el 27-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -301,10 +301,13 @@ Medición del 27-dic-2026 (rama `fix/repository-error-handling`, 595 tests): **6
 instrucciones nuevas de producción (`saveToCache` y el `catch` que relanza la cancelación en la búsqueda) están cubiertas
 (15.751; antes 15.670). JaCoCo trunca: 15.751 / 23.866 = 65,99 % se muestra como 65 %.
 
-Última medición (27-dic-2026, rama `fix/network-hardening`, 599 tests): **66 % de instrucciones** (8.118 de 23.899 sin
+Medición del 27-dic-2026 (rama `fix/network-hardening`, 599 tests): **66 % de instrucciones** (8.118 de 23.899 sin
 cubrir) y **48 % de ramas** (1.032 de 1.994 sin cubrir). Son 33 instrucciones y 2 ramas nuevas de producción (el filtro
 por host y `redactHeader`), y solo 3 instrucciones quedan sin cubrir: `provideAuthInterceptor()` creció al usar un
 parámetro por defecto (ver Restos). JaCoCo trunca: 15.781 / 23.899 = 66,03 % se muestra como 66 %.
+
+Última medición (27-dic-2026, rama `fix/popular-query`, 600 tests): las mismas cifras. La rama cambia el esquema y la
+consulta de Apollo, y el reporte excluye las clases que genera.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -385,11 +388,10 @@ Cómo leer el reporte:
   en `androidTest`. Revisar quién arrastra esa versión al migrar Kotlin, AGP y el BOM.
 - **Tests de `Route` con Hilt** para las pantallas Compose de Series.
 - **Código sin usos en producción:** a `List<PopularMovie>.toDomain()` de `ApolloMovieMapper` solo lo llaman dos tests
-  (el repositorio usa `map`), y `PopularMovies.graphql` pide `genres` aunque el mapper no los usa. Quitarlos cambia
-  tests y, en el segundo caso, también las clases que genera Apollo.
+  (el repositorio usa `map`). Quitarlo cambia esos tests.
 - **Decisiones sobre comportamientos fijados** (marcados con `// Caracterización:` en los tests):
   `Favorite.getPosterUrl()` devuelve `"N/A"` mientras `Movie` y `MovieDetails` devuelven `""`; un `posterPath`
-  vacío (posible con Apollo, donde es `String!`) produce la URL base sin archivo; Apollo no recorta `posterPath`
+  vacío (`""` en vez de `null`) produce la URL base sin archivo; Apollo no recorta `posterPath`
   ni `backdropPath` y REST sí; `SocketTimeoutException` se muestra como "Sin conexión", igual
   que una respuesta 200 con HTML (el portal de una red Wi-Fi, un proxy); con una lista de géneros
   vacía, `GenresViewModel` emite `Success(emptyList())` y no selecciona ningún género; `onGenreSelected()` fija el
