@@ -62,7 +62,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:layout_gravity="center"
-                    android:contentDescription="Play"
+                    android:contentDescription="@string/play_video"
                     android:src="@drawable/ic_play"
                     app:tint="#FFFFFF" />
 

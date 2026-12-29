@@ -9,7 +9,7 @@
     <fragment
         android:id="@+id/popularMoviesFragment"
         android:name="com.alexvicente.moviedb.features.popular_movies.presentation.ui.PopularMoviesFragment"
-        android:label="Popular Movies"
+        android:label="@string/popular_movies_title"
         tools:layout="@layout/fragment_popular_movies">
 
         <!-- Action: navegar a detalles de la película
@@ -62,7 +62,7 @@
     <fragment
         android:id="@+id/movieDetailsFragment"
         android:name="com.alexvicente.moviedb.features.movie_details.presentation.ui.MovieDetailsFragment"
-        android:label="Movie Details"
+        android:label="@string/movie_details_title"
         tools:layout="@layout/fragment_movie_details">
 
         <argument
