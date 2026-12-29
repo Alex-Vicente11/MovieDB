@@ -466,7 +466,7 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 - Tests instrumentados pendientes: `MovieDetailsFragment` y `VideosFragment`
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
 - `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
-- Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling) 
+- Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling)
 - Tests de los `Route` con Hilt de las pantallas Compose de Series pendientes.
 - El espacio bajo el `BottomNavigationView` en la lista de series es un valor provisional (80 dp); igualarlo al de las pantallas XML.
 - Kotlin 2.0.21, AGP 8.6.0 y el BOM de Compose 2025.04.01 quedaron atrás: Coil está fijado en una versión anterior. Migrarlos en conjunto.
