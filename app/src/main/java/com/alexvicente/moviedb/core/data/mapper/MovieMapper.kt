@@ -3,6 +3,7 @@ package com.alexvicente.moviedb.core.data.mapper
 import com.alexvicente.moviedb.core.data.mapper.GenreMapper.toDomain
 import com.alexvicente.moviedb.core.data.remote.dto.MovieDto
 import com.alexvicente.moviedb.core.domain.model.Movie
+import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.features.movie_details.data.remote.dto.MovieDetailsDto
 import com.alexvicente.moviedb.features.movie_details.domain.model.MovieDetails
 import com.alexvicente.moviedb.features.videos.data.remote.dto.VideoDto
@@ -14,7 +15,7 @@ object MovieMapper {
         return Movie(
             id = this.id,
             title = this.title.trim(),
-            overview = this.overview?.trim() ?: "Sin descripción disponible",
+            overview = this.overview.orEmpty().trim().ifBlank { Constants.DEFAULT_OVERVIEW },
             posterPath = this.posterPath?.trim(),
             backdropPath = this.backdropPath?.trim(),
             voteAverage = this.voteAverage,
@@ -32,7 +33,7 @@ object MovieMapper {
         return MovieDetails(
             id = this.id,
             title = this.title.trim(),
-            overview = this.overview?.trim() ?: "Sin descripción disponible",
+            overview = this.overview.orEmpty().trim().ifBlank { Constants.DEFAULT_OVERVIEW },
             posterPath = this.posterPath?.trim(),
             backdropPath = this.backdropPath?.trim(),
             voteAverage = this.voteAverage,

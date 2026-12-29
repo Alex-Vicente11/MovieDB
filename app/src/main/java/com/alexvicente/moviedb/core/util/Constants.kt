@@ -7,6 +7,8 @@ object Constants {
     const val SEARCH_DEBOUNCE_DELAY = 500L
     const val MIN_SEARCH_LENGTH = 2
 
+    const val DEFAULT_OVERVIEW = "Sin descripción disponible"
+
     const val ERROR_NETWORK    = "Sin conexión. Verifica tu internet."
     const val ERROR_UNKNOWN    = "Error desconocido. Intenta de nuevo."
     const val ERROR_EMPTY_QUERY = "Ingresa al menos 2 caracteres"
