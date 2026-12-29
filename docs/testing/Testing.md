@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (606 el 28-dic-2026)
+# Conteo de tests unitarios (607 el 29-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -320,11 +320,16 @@ parámetro por defecto (ver Restos). JaCoCo trunca: 15.781 / 23.899 = 66,03 % se
 Medición del 27-dic-2026 (rama `fix/popular-query`, 600 tests): las mismas cifras. La rama cambia el esquema y la
 consulta de Apollo, y el reporte excluye las clases que genera.
 
-Última medición (28-dic-2026, rama `feat/popular-retry`, 606 tests): **65 % de instrucciones** (8.128 de 23.901 sin cubrir)
+Medición del 28-dic-2026 (rama `feat/popular-retry`, 606 tests): **65 % de instrucciones** (8.128 de 23.901 sin cubrir)
 y **48 % de ramas** (1.032 de 1.994 sin cubrir). El porcentaje baja sin perder tests: `MainViewModel` sigue al 100 % (198
 instrucciones y 14 ramas) y tiene 8 instrucciones menos, porque Populares y la búsqueda comparten ahora `load()`; el botón de
 `PopularMoviesFragment` añade 10 sin cubrir, que solo ejecutan los tests instrumentados. JaCoCo trunca: 15.773 / 23.901 =
 65,99 % se muestra como 65 %.
+
+Última medición (29-dic-2026, rama `fix/spanish-ui-texts`, 607 tests): **66 % de instrucciones** (8.128 de 23.943 sin
+cubrir) y **48 % de ramas** (1.030 de 1.994 sin cubrir). Las 42 instrucciones nuevas están cubiertas, y desaparecen las 2
+ramas inalcanzables de la sinopsis en `MovieMapper` al cambiar `?.trim() ?:` por `orEmpty().trim().ifBlank { }`. JaCoCo
+trunca: 15.815 / 23.943 = 66,05 % se muestra como 66 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -357,7 +362,7 @@ Cómo leer el reporte:
   de `Resource.Error` que se deriva de ella, ver Restos).
 - **Capas de lógica pura:** `core.domain.model`, `movie_details.domain.model` y `favorites.domain.model` están al
   100 % de instrucciones y ramas. Casi completas: `core.data.local.mapper` 98 % y 100 %, `core.data.mapper` 99 % y
-  83 %, `videos.domain.model` 97 % y 85 %, `core.data.util` 90 % y 100 % (medido en
+  90 % (medido en `fix/spanish-ui-texts`; 83 % antes), `videos.domain.model` 97 % y 85 %, `core.data.util` 90 % y 100 % (medido en
   `fix/repository-error-handling`; 89 % y 98 % en `test/pyramid-integration-network`). `core.util` queda en 40 %: lo que
   falta son `loadUrl` y los helpers de `View`, que dependen de Android.
 - **Capas de repositorio (rama `test/pyramid-unit-repositories`):** `favorites.data.repository`,
@@ -378,7 +383,7 @@ Cómo leer el reporte:
     en los argumentos por defecto.
   - En `Video` queda sin cubrir la llave de cierre de `ThumbnailQuality` (un método generado del `enum`), y los
     `when` sobre `String` salen con ramas parciales aunque los tests recorren los 5 tipos y el `else`.
-  - En `MovieMapper`, `x?.trim() ?: valor` siempre deja una rama sin cubrir, porque `trim()` nunca devuelve `null`.
+  - En `MovieMapper`, `releaseDate?.trim() ?: ""` siempre deja una rama sin cubrir, porque `trim()` nunca devuelve `null`.
   - En `MovieEntityMapper`, el lambda de `setFieldNamingStrategy` solo se ejecuta si falta un `@SerializedName`: ningún
     test en verde pasa por él. Se verifica por mutación.
   - En `ReleaseTree`, la guardia `if (!isLoggable(...)) return` de `log()` es redundante: Timber ya filtra antes.
