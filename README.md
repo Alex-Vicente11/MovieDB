@@ -99,7 +99,7 @@ En `tv_series`, `presentation/ui/` contiene composables (Jetpack Compose) en lug
 
 ### Requisitos
 
-- Android Studio Hedgehog o superior
+- Android Studio Meerkat (2024.3.1 Patch 1) o superior, por `compileSdk 36`
 - JDK 21 (JBR recomendado — configurar en **Settings → Build → Gradle → Gradle JDK**)
 - API key de TMDB (Bearer Token de lectura)
 - minSdk 24 / targetSdk 36
@@ -134,7 +134,7 @@ El proyecto cuenta con tres niveles de testing:
 
 | Tipo | Herramientas | Cobertura |
 |---|---|---|
-| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | 65 % de instrucciones |
+| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | 66 % de instrucciones |
 | Unit tests con contexto Android | Robolectric | Incluido |
 | Instrumentados | Espresso, Hilt Testing, MockK Android | Fragmentos principales |
 
@@ -142,11 +142,11 @@ El proyecto cuenta con tres niveles de testing:
 
 ```bash
 # Unit tests
-./gradlew test
+./gradlew testDebugUnitTest
 
 # Reporte de cobertura JaCoCo
 ./gradlew jacocoTestReport
-# Reporte en: build/reports/jacoco/html/index.html
+# Reporte en: app/build/reports/jacoco/html/index.html
 
 # Tests instrumentados (requiere emulador o dispositivo)
 ./gradlew connectedAndroidTest
@@ -193,7 +193,7 @@ La feature **Series de TV** está construida con Jetpack Compose dentro de una a
 
 - **Unitarias:** `PagingSource` (con `TestPager`), repositorios, ViewModels (con `MainDispatcherRule` y fakes que registran las consultas), contrato con respuestas reales de TMDB guardadas como fixtures, y funciones puras de presentación.
 - **Verificación manual:** `debug` y `benchmark` (R8 con Gson), y LeakCanary entre pantallas durante el desarrollo.
-- **Pendiente:** tests de las pantallas Compose (`createComposeRule()`).
+- **UI Compose (Robolectric):** estados, callbacks, restauración de estado, tamaños y font scale de las pantallas y componentes.
 
 ---
 
@@ -313,7 +313,7 @@ El pipeline se dispara automáticamente en cada `push` a cualquier rama y en cad
 La rama `main` está protegida mediante un **Ruleset** de GitHub:
 
 - Requiere Pull Request antes de mergear (no se permite push directo a `main`)
-- Requiere que el check `continuous-integration/jenkins/pr-merge` pase exitosamente
+- Requiere que el check `build` de GitHub Actions pase exitosamente; el de Jenkins (`continuous-integration/jenkins/pr-merge`) es informativo
 - Requiere que la rama esté actualizada con `main` antes de mergear
 - Bloquea force pushes y restringe la eliminación de la rama
 
@@ -340,7 +340,7 @@ Como ejercicio comparativo, el mismo pipeline se replicó en **GitHub Actions**,
 A diferencia de Jenkins (un único `Jenkinsfile` con lógica condicional según el contexto), el pipeline de Actions se dividió en **dos workflows independientes**, cada uno con una única responsabilidad:
 
 - **`.github/workflows/android-ci-pr.yml`** — trigger `pull_request` hacia `main`. Corre Checkout, Prepare SDK, Lint, Unit Tests y Build APK siempre (al estar acotado al contexto de PR, no necesita condicional). Es el check que protege `main`.
-- **`.github/workflows/android-ci-branch.yml`** — trigger `push` a cualquier rama. Mismas etapas, pero `Build APK` condicionado a `github.ref == 'refs/heads/main'`, evitando generar artefactos en ramas de feature sueltas. Es informativo, no bloquea merges.
+- **`.github/workflows/android-ci-branch.yml`** — trigger `push` a cualquier rama. Mismas etapas, pero `Build APK` condicionado a `github.ref == 'refs/heads/main'`, evitando generar artefactos en ramas de feature sueltas. También es requerido: su job se llama `build`, igual que el del workflow de PR.
 
 Separar en dos archivos (en vez de un único workflow con ambos triggers, como se intentó inicialmente) resolvió además un problema real de builds duplicados: un mismo push a una rama con PR abierto disparaba el workflow dos veces (`push` y `pull_request`) por el mismo cambio.
 
@@ -349,7 +349,7 @@ Separar en dos archivos (en vez de un único workflow con ambos triggers, como s
 | Jenkins | GitHub Actions | Nota |
 |---|---|---|
 | `agent any` + `ci/Dockerfile` | `runs-on: ubuntu-latest` | Actions ya trae Android SDK preinstalado; Jenkins requirió construir una imagen propia |
-| `checkout scm` | `actions/checkout@v4` | Equivalente directo |
+| `checkout scm` | `actions/checkout@v6` | Equivalente directo |
 | `when { anyOf { branch 'main'; changeRequest() } }` | `if: github.ref == 'refs/heads/main'` (en el workflow de branch) | En Actions, el equivalente al contexto de PR ya está separado en su propio workflow, sin necesitar el condicional |
 | Multibranch Pipeline + Behaviours (discovery de ramas/PRs) | No aplica — cualquier push o PR con el archivo en `.github/workflows/` dispara el workflow automáticamente | Actions no requiere configurar discovery |
 | `junit` (en `post`) | `actions/upload-artifact@v7` | Jenkins muestra los resultados de los tests; Actions los publica como archivos |
@@ -462,12 +462,12 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 
 ## Deuda técnica conocida
 
-- Cobertura de unit tests: 65 % de instrucciones y 48 % de ramas; ver [Testing.md](docs/testing/Testing.md).
-- Tests instrumentados pendientes: `MovieDetailsFragment`, `SearchFragment`, `VideosFragment`
+- Cobertura de unit tests: 66 % de instrucciones y 48 % de ramas; ver [Testing.md](docs/testing/Testing.md).
+- Tests instrumentados pendientes: `MovieDetailsFragment` y `VideosFragment`
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
 - `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
-- Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling)
-- Tests de las pantallas Compose (`createComposeRule()`) pendientes.
+- Perfilado de rendimiento: falta el escenario B (Genres con Paging 3); ver [Performance](#performance-y-profiling) 
+- Tests de los `Route` con Hilt de las pantallas Compose de Series pendientes.
 - El espacio bajo el `BottomNavigationView` en la lista de series es un valor provisional (80 dp); igualarlo al de las pantallas XML.
 - Kotlin 2.0.21, AGP 8.6.0 y el BOM de Compose 2025.04.01 quedaron atrás: Coil está fijado en una versión anterior. Migrarlos en conjunto.
 - `safeApiCall` solo se usa en la feature Series; otros repositorios mantienen su propio `try/catch`.
