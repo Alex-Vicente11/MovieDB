@@ -134,7 +134,7 @@ El proyecto cuenta con tres niveles de testing:
 
 | Tipo | Herramientas | Cobertura |
 |---|---|---|
-| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | 66 % de instrucciones |
+| Unit tests | JUnit, MockK, Truth, Turbine, Paging Testing | 65 % de instrucciones |
 | Unit tests con contexto Android | Robolectric | Incluido |
 | Instrumentados | Espresso, Hilt Testing, MockK Android | Fragmentos principales |
 
@@ -462,7 +462,7 @@ Las optimizaciones siguen un método fijo: *primero medir, después optimizar*. 
 
 ## Deuda técnica conocida
 
-- Cobertura de unit tests: 66 % de instrucciones y 48 % de ramas; ver [Testing.md](docs/testing/Testing.md).
+- Cobertura de unit tests: 65 % de instrucciones y 48 % de ramas; ver [Testing.md](docs/testing/Testing.md).
 - Tests instrumentados pendientes: `MovieDetailsFragment`, `SearchFragment`, `VideosFragment`
 - `fallbackToDestructiveMigration` activo — se eliminará cuando se implementen migraciones de Room
 - `TMDB_TOKEN` queda embebido en el `.apk` compilado localmente (el del CI no lo lleva) para los flujos no migrados a GraphQL (`movieDetail`, videos, búsqueda y la feature Series) — limitación inherente de `BuildConfig`, aceptable en este contexto por tratarse de un token de solo lectura sobre una API pública. El flujo de **películas populares** ya resuelve esto vía el proxy GraphQL (ver sección GraphQL/Apollo); extender el proxy a los flujos restantes eliminaría el token del cliente por completo, pero se dejó fuera de alcance de este proyecto a propósito — fue una decisión consciente, no una limitación técnica sin solución conocida.
