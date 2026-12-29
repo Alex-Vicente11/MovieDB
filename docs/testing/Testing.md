@@ -23,7 +23,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (600 el 27-dic-2026)
+# Conteo de tests unitarios (606 el 28-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -122,6 +122,8 @@ librerías presentes en ambos classpaths.
   load states, `asSnapshot()` espera a que termine el refresh. `cachedIn(viewModelScope)` arranca de forma
   perezosa: el repositorio no se consulta hasta que alguien colecta `movies`, así que se colecta (`asSnapshot()` o
   Turbine) antes de cambiar de género o de comprobar que no se pidió nada.
+- **Reintento:** que `retry()` pase a `Loading` de inmediato se comprueba por el estado, sin `advanceUntilIdle()`, y no
+  contando llamadas: `loadJob` cancela la primera carga antes de que arranque, así que el conteo sale igual aunque falte.
 - **Precondiciones:** un test no se apoya en lo que protege otro (por ejemplo, afirmar el género inicial dentro del
   test de `onGenreSelected`): si esa línea se rompe, caen dos tests por el mismo motivo.
 - **Use cases:** `GetMovieDetailsUseCaseTest` y `GetMovieVideosUseCaseTest` prueban el contrato propio del use
@@ -181,6 +183,14 @@ librerías presentes en ambos classpaths.
   en listas, saliendo y volviendo a entrar a la composición por scroll.
 - **Tamaños y font scale:** `DeviceConfigurationOverride` (`ForcedSize`, `FontScale`). Son guardas de
   comportamiento; los solapamientos y recortes visuales requieren screenshot tests.
+
+## Tests de Fragments (instrumentados)
+
+- **Mensajes y teclado:** en Populares, con `targetSdk 36` la pantalla no se encoge al abrir el teclado (visto en Android 16)
+  y un mensaje centrado queda tapado mientras se busca. El error y "Sin resultados" van arriba, y su test comprueba que
+  terminan en la mitad superior de la pantalla. No se prueba con el teclado abierto porque depende de la configuración del
+  emulador.
+- **El CI solo los compila.** Si una rama cambia un Fragment, su clase instrumentada se ejecuta a mano antes de fusionar.
 
 ## Tests de navegación (instrumentados)
 
@@ -307,8 +317,14 @@ cubrir) y **48 % de ramas** (1.032 de 1.994 sin cubrir). Son 33 instrucciones y 
 por host y `redactHeader`), y solo 3 instrucciones quedan sin cubrir: `provideAuthInterceptor()` creció al usar un
 parámetro por defecto (ver Restos). JaCoCo trunca: 15.781 / 23.899 = 66,03 % se muestra como 66 %.
 
-Última medición (27-dic-2026, rama `fix/popular-query`, 600 tests): las mismas cifras. La rama cambia el esquema y la
+Medición del 27-dic-2026 (rama `fix/popular-query`, 600 tests): las mismas cifras. La rama cambia el esquema y la
 consulta de Apollo, y el reporte excluye las clases que genera.
+
+Última medición (28-dic-2026, rama `feat/popular-retry`, 606 tests): **65 % de instrucciones** (8.128 de 23.901 sin cubrir)
+y **48 % de ramas** (1.032 de 1.994 sin cubrir). El porcentaje baja sin perder tests: `MainViewModel` sigue al 100 % (198
+instrucciones y 14 ramas) y tiene 8 instrucciones menos, porque Populares y la búsqueda comparten ahora `load()`; el botón de
+`PopularMoviesFragment` añade 10 sin cubrir, que solo ejecutan los tests instrumentados. JaCoCo trunca: 15.773 / 23.901 =
+65,99 % se muestra como 65 %.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -424,5 +440,7 @@ Cómo leer el reporte:
   con DAOs simulados (`mockk`). La reactividad de `getAllFavorites` e `isFavorite` es del DAO, no del repositorio.
   Va en una rama con Room real.
 - **Fuera de esta capa:** los Fragments y adapters XML (0 % en unit tests; los cubren los instrumentados).
+- **Indicador de carga de Populares:** sigue centrado, así que el teclado debería taparlo durante una búsqueda (sin comprobar).
+  Se revisa en la rama de UI, junto con los insets.
 - **`GenresFragment`:** el botón "Reintentar" recarga los géneros si fallaron (`GenresViewModel.retry()`) y, si no,
   reintenta las películas. Solo está verificado a mano; falta un test instrumentado.
