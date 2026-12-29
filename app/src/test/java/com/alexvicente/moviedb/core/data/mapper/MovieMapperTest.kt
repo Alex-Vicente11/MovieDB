@@ -233,6 +233,13 @@ class MovieMapperTest {
         Assert.assertEquals("Sin descripción disponible", movieDetails.overview)
     }
 
+    // Caracterización: igual que en MovieDto, un overview en blanco no se sustituye por el mensaje por defecto.
+    @Test
+    fun `map MovieDetailsDto with blank overview returns empty string`() {
+        val movieDetails = createTestMovieDetailsDto(overview = "   ").toDomain()
+        Assert.assertEquals("", movieDetails.overview)
+    }
+
     @Test
     fun `map MovieDetailsDto with null posterPath returns null`() {
         Assert.assertNull(createTestMovieDetailsDto(posterPath = null).toDomain().posterPath)
