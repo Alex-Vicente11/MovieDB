@@ -1,12 +1,16 @@
 <resources>
     <string name="app_name">MovieDB</string>
 
+    <!-- nav_graph -->
+    <string name="popular_movies_title">Películas populares</string>
+    <string name="movie_details_title">Detalle de película</string>
+
     <!-- fragment_popular_movies -->
     <string name="search_hint">Buscar película</string>
     <string name="no_results">Sin resultados</string>
 
     <!-- fragment_movie_details -->
-    <string name="backdrop_desc">imagen de fondo</string>
+    <string name="backdrop_desc">Imagen de fondo</string>
     <string name="poster_desc">sin imagen</string>
     <string name="watch_videos">ver videos</string>
     <string name="scroll_content_desc">Contenido desplazable</string>
@@ -14,6 +18,7 @@
     <!-- fragment_videos -->
     <string name="no_videos">No hay videos disponibles</string>
     <string name="video_thumbnail">Miniatura del video</string>
+    <string name="play_video">Reproducir video</string>
 
     <!-- res/values/strings.xml -->
     <string name="genres_title">Géneros</string>
