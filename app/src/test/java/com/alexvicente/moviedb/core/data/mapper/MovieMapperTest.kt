@@ -100,11 +100,10 @@ class MovieMapperTest {
         Assert.assertEquals("Sin descripción disponible", movie.overview)
     }
 
-    // Caracterización: a diferencia de Apollo, REST no sustituye un overview en blanco por el mensaje por defecto.
     @Test
-    fun `map MovieDto with blank overview returns empty string`() {
+    fun `map MovieDto with blank overview returns default message`() {
         val movie = MovieFactory.createMovieDto(overview = "   ").toDomain()
-        Assert.assertEquals("", movie.overview)
+        Assert.assertEquals("Sin descripción disponible", movie.overview)
     }
 
     @Test
@@ -233,11 +232,10 @@ class MovieMapperTest {
         Assert.assertEquals("Sin descripción disponible", movieDetails.overview)
     }
 
-    // Caracterización: igual que en MovieDto, un overview en blanco no se sustituye por el mensaje por defecto.
     @Test
-    fun `map MovieDetailsDto with blank overview returns empty string`() {
+    fun `map MovieDetailsDto with blank overview returns default message`() {
         val movieDetails = createTestMovieDetailsDto(overview = "   ").toDomain()
-        Assert.assertEquals("", movieDetails.overview)
+        Assert.assertEquals("Sin descripción disponible", movieDetails.overview)
     }
 
     @Test

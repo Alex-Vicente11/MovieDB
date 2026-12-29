@@ -1,6 +1,7 @@
 package com.alexvicente.moviedb.core.data.mapper
 
 import com.alexvicente.moviedb.core.domain.model.Movie
+import com.alexvicente.moviedb.core.util.Constants
 import com.alexvicente.moviedb.graphql.PopularMoviesQuery
 
 object ApolloMovieMapper {
@@ -9,7 +10,7 @@ object ApolloMovieMapper {
         return Movie(
             id = this.id,
             title = this.title.trim(),
-            overview = this.overview.trim().ifBlank { "Sin descripción disponible" },
+            overview = this.overview.trim().ifBlank { Constants.DEFAULT_OVERVIEW },
             posterPath = this.posterPath,
             backdropPath = this.backdropPath,
             voteAverage = this.voteAverage,
