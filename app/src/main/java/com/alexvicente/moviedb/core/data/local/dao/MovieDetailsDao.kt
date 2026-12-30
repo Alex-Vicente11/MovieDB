@@ -15,7 +15,4 @@ interface MovieDetailsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMovieDetails(movieDetails: MovieDetailsEntity)
-
-    @Query("DELETE FROM movie_details WHERE id = :movieId")
-    suspend fun deleteMovieDetails(movieId: Int)
 }

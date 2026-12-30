@@ -16,7 +16,4 @@ interface VideosDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVideos(videos: List<VideoEntity>)
-
-    @Query("DELETE FROM videos WHERE movie_id = :movieId")
-    suspend fun deleteVideosByMovieId(movieId: Int)
 }

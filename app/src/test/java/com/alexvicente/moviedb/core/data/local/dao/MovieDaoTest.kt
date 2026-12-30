@@ -93,6 +93,14 @@ class MovieDaoTest {
         popularity = popularity
     )
 
+    // Lee la tabla directamente: ninguna consulta del DAO devuelve las filas con is_popular = 0
+    private fun nonPopularTitles(): List<String> =
+        db.query("SELECT title FROM movies WHERE is_popular = 0", null).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+
     // insertMovies
 
     @Test
@@ -203,9 +211,7 @@ class MovieDaoTest {
         val popularResult = dao.getPopularMovies().first()
         assertThat(popularResult).isEmpty()
 
-        // Verificamos directamente con searchMovies que el resultado de búsqueda persiste
-        val searchResult = dao.searchMovies("Search").first()
-        assertThat(searchResult).hasSize(1)
+        assertThat(nonPopularTitles()).containsExactly("Search")
     }
 
     // replacePopularMovies
@@ -225,7 +231,7 @@ class MovieDaoTest {
         // Then - solo queda la popular nueva y la búsqueda sigue intacta
         val popular = dao.getPopularMovies().first()
         assertThat(popular.map { it.title }).containsExactly("New Popular")
-        assertThat(dao.searchMovies("Search").first()).hasSize(1)
+        assertThat(nonPopularTitles()).containsExactly("Search Result")
     }
 
     @Test
@@ -311,55 +317,6 @@ class MovieDaoTest {
 
         // Then - null porque no hay películas populares en caché
         assertThat(cacheTime).isNull()
-    }
-
-    // searchMovies
-
-    @Test
-    fun whenQueryMatchesTitle_returnsMatchingMovies() = runTest {
-        // Given
-        val entities = listOf(
-            createEntity(id = 1, title = "Batman Begins", isPopular = false),
-            createEntity(id = 2, title = "The Dark Knight", isPopular = false),
-            createEntity(id = 3, title = "Batman vs Superman", isPopular = false)
-        )
-        dao.insertMovies(entities)
-
-        // When - búsqueda parcial: LIKE '%batman%'
-        val result = dao.searchMovies("batman").first()
-
-        // Then - debe retornar las dos películas con "batman" en el título
-        assertThat(result).hasSize(2)
-        assertThat(result.map { it.title})
-            .containsExactly("Batman Begins", "Batman vs Superman")
-    }
-
-    @Test
-    fun whenQueryIsCaseInsensitive_returnsMatchingMovies() = runTest {
-        // Given
-        dao.insertMovies(listOf(
-            createEntity(id = 1, title = "Inception", isPopular = false)
-        ))
-
-        // When - SQLite LIKE es case-insensitive para ASCII por defecto
-        val result = dao.searchMovies("inception").first()
-
-        // Then
-        assertThat(result).hasSize(1)
-    }
-
-    @Test
-    fun whenQueryDoesNotMatch_returnsEmptyList() = runTest {
-        // Given
-        dao.insertMovies(listOf(
-            createEntity(id = 1, title = "Inception", isPopular = false)
-        ))
-
-        // When
-        val result = dao.searchMovies("xvercnotfound").first()
-
-        // Then
-        assertThat(result).isEmpty()
     }
 
     // REACTIVIDAD DEL FLOW
