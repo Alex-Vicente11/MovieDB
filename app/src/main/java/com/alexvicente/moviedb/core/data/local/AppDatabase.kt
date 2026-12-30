@@ -13,7 +13,7 @@ import com.alexvicente.moviedb.core.data.local.entity.VideoEntity
 
 @Database(
     entities = [
-        MovieEntity::class,     // tabla: movies (populares + búsqueda)
+        MovieEntity::class,     // tabla: movies (populares)
         MovieDetailsEntity::class, // tabla: movie_details
         VideoEntity::class,         // tabla: videos
         FavoriteEntity::class,      // tablas: favorites
