@@ -85,7 +85,7 @@ En `tv_series`, `presentation/ui/` contiene composables (Jetpack Compose) en lug
 
 ## Features
 
-- **Películas populares** — listado paginado con caché offline (Room), consumido vía GraphQL/Apollo
+- **Películas populares** — primera página del listado, con caché offline (Room), consumida vía GraphQL/Apollo
 - **Géneros** — lista de géneros con filtrado de películas por género (Paging 3)
 - **Detalle de película** — información completa con rating, presupuesto, ingresos y géneros
 - **Videos/Trailers** — reproducción de trailers vía app de YouTube o navegador web
@@ -120,8 +120,8 @@ TMDB_TOKEN=tu_bearer_token_aqui
 ### Clonar y ejecutar
 
 ```bash
-git clone https://github.com/Alex-Vicente11/AppTest.git
-cd AppTest
+git clone https://github.com/Alex-Vicente11/MovieDB.git
+cd MovieDB
 # Agregar TMDB_TOKEN a local.properties
 # Abrir en Android Studio y ejecutar
 ```
@@ -199,7 +199,7 @@ La feature **Series de TV** está construida con Jetpack Compose dentro de una a
 
 ## Decisiones técnicas destacadas
 
-**Paging 3 con caché offline** — Las películas populares usan Room como _single source of truth_. La red solo se consulta cuando la caché está vacía o expirada.
+**Caché offline en Populares** — Primero se muestra lo guardado en Room; la red solo se consulta cuando la caché está vacía o tiene más de 30 minutos. Se pide una sola página: Paging 3 se usa en Géneros y Series.
 
 **Manejo de errores centralizado** — `AppError` + `ErrorMapper` + `Resource<T>` proveen un sistema unificado de manejo de errores en todas las capas, extendido para cubrir también los errores de GraphQL (ver sección de GraphQL/Apollo).
 
@@ -228,7 +228,7 @@ Android (Apollo Kotlin) → Proxy Flask/Strawberry (Render) → TMDB REST API
 
 ### Beneficios de infraestructura demostrados (no solo teóricos)
 
-- **Selección de campos** — el cliente pide exactamente los campos que la pantalla necesita (`id`, `title`, `posterPath`), sin los ~20 campos adicionales que TMDB devuelve por defecto.
+- **Selección de campos** — el cliente pide solo los 9 campos que usa su modelo `Movie`. El resto del schema, como `genres`, no viaja a la app.
 - **Un solo round-trip para datos anidados** — el proxy resuelve los géneros dentro de la misma query (`popularMovies { genres { name } }`), sin una segunda llamada REST a `/genre/movie/list`. La app no los pide: no los muestra, y un fallo al obtenerlos anularía toda la lista.
 - **Problema N+1 identificado y resuelto** — el resolver de géneros originalmente repetía la llamada a TMDB por cada película. Se resolvió con un cache en memoria con TTL de 1 hora, verificado empíricamente con logging temporal (1 sola llamada real en vez de 20 por página).
 
@@ -407,7 +407,7 @@ Verificado en el `.dex` del APK de release con marcadores únicos por nivel de l
 
 ### Firebase Crashlytics
 
-- SDK integrado vía Firebase BoM, con recolección restringida a release (`setCrashlyticsCollectionEnabled(!BuildConfig.DEBUG)`) para no contaminar el dashboard con pruebas locales.
+- SDK integrado vía Firebase BoM, con recolección restringida a release (`setCrashlyticsCollectionEnabled(BuildConfig.ENABLE_CRASH_REPORTING)`, que solo es `true` en `release`) para no contaminar el dashboard con pruebas locales.
 - **ANR monitoring** incluido automáticamente por el SDK, sin configuración adicional.
 
 ### Patrón de verificación: `DebugActions`
