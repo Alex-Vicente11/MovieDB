@@ -9,6 +9,7 @@ Los comandos están escritos para PowerShell (Windows); en Linux/macOS usa `./gr
 |---|---|---|---|
 | Unitarios | `src/test` | JUnit4, MockK, Truth, Turbine, coroutines-test, `TestPager` | `PagingSource`, repositorios, ViewModels (con `MainDispatcherRule`), contrato con respuestas reales de TMDB (fixtures), funciones puras de presentación, lógica de modelos de dominio y mappers (formatos, fechas, conversiones DTO ↔ entidad ↔ dominio), `ErrorMapper`, `safeApiCall`, `saveToCache` y `ReleaseTree` |
 | Integración de red | `src/test` | MockWebServer, OkHttp, Retrofit y Apollo reales | Lo que se envía a TMDB y al proxy de GraphQL (ruta, query, cabeceras, cuerpo), el paso del JSON al DTO y los fallos de red hasta el error que ve el usuario. Clases `*IntegrationTest` y `AuthInterceptorTest` |
+| Integración de persistencia | `src/test` (Robolectric) | Room real en memoria; en los repositorios, también MockWebServer con Retrofit y Apollo reales | Consultas de los DAOs, el reemplazo atómico de Populares y lo que un repositorio lee de lo que guardó antes. Clases `*DaoTest` y `*RepositoryPersistenceTest` |
 | UI Compose | `src/test` (Robolectric) | `createAndroidComposeRule<ComponentActivity>()` | Pantallas y componentes de la feature Series: estados, callbacks, estado expandible, restauración de estado, tamaños y font scale |
 | Contrato de navegación | `src/test` (Robolectric) | Safe Args | Las claves `ARG_*` de los ViewModels coinciden con los `android:name` de `nav_graph.xml` |
 | Instrumentados | `src/androidTest` | Espresso, Hilt (`@HiltAndroidTest`, `@BindValue`), `createEmptyComposeRule()` | Fragments XML, navegación con `MainActivity` real y recorrido E2E de Series |
@@ -23,7 +24,7 @@ Navegación: `NavGraphArgsContractTest` (JVM), `NavigationTest` y `TvSeriesNavig
 # Todos los unitarios y de UI Compose (JVM, sin emulador)
 .\gradlew testDebugUnitTest
 
-# Conteo de tests unitarios (607 el 29-dic-2026)
+# Conteo de tests unitarios (629 el 30-dic-2026)
 $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [int]([xml](Get-Content $_.FullName -Raw -Encoding UTF8)).testsuite.tests }; $t
 
 # Una sola clase
@@ -38,7 +39,8 @@ $t=0; Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | % { $t += [
 # Una clase instrumentada
 .\gradlew connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.alexvicente.moviedb.navigation.TvSeriesNavigationTest"
 
-# Cobertura de los unitarios (HTML en app/build/reports/jacoco/html)
+# Cobertura de los unitarios (HTML en app/build/reports/jacoco/html), siempre después de clean
+.\gradlew clean
 .\gradlew jacocoTestReport
 ```
 
@@ -164,6 +166,26 @@ librerías presentes en ambos classpaths.
   con un `Handler`. El test comprueba que la cabecera aparece tapada, no solo que falta el token: con un log vacío
   también faltaría.
 - **Sin cubrir:** el certificate pinning, porque MockWebServer responde por HTTP en `localhost`.
+
+## Tests de integración de persistencia
+
+- **Base de datos:** `InMemoryDatabaseRule` (en `testutil.rules`) crea el `AppDatabase` real en memoria y lo cierra al
+  terminar. Necesita Robolectric, con la misma `@Config` que los tests de Compose. Los `*DaoTest` son anteriores a la regla
+  y crean su base en `setUp`.
+- **Solo lo que un DAO simulado no puede demostrar:** los `*RepositoryPersistenceTest` comprueban que lo guardado en una
+  visita es lo que lee la siguiente, qué queda en la tabla y que los `Flow` observados cambian. Las ramas de cada repositorio
+  siguen en su `*RepositoryImplTest`, con mocks.
+- **Una respuesta de más en cola:** si la segunda visita no debe pedir la red, se deja en `MockWebServer` otra respuesta
+  distinta. Si el repositorio la pide, el test falla al instante con ese dato y no por un timeout.
+- **Contar las peticiones:** con la caché vencida se comprueba `server.requestCount`. Sin esa cuenta, el test pasaría aunque
+  la caché no venciera nunca. Por eso el fallo de red se simula con un 500 y no con el servidor apagado.
+- **Fallo a mitad de una transacción:** un *trigger* `BEFORE INSERT` con `RAISE(ABORT, ...)` hace fallar el insert cuando el
+  borrado ya se ejecutó. Se comprueba el mensaje de la excepción, no su clase.
+- **Filas que ningún DAO devuelve:** se leen con `db.query(...)`. No se añade a producción una consulta solo para un test.
+- **Orden:** `getVideosByMovieId` no lleva `ORDER BY`, así que SQLite no lo garantiza y ningún test lo comprueba.
+- **Los `Flow` de Room no terminan:** se cierran con `cancelAndIgnoreRemainingEvents()`. Un "No value produced" al agregar o
+  quitar un favorito significa que Room dejó de avisar.
+- **Sin cubrir:** las migraciones (`exportSchema = false` y sin `room-testing`) y la base en disco que crea `DatabaseModule`.
 
 ## Tests de UI Compose
 
@@ -326,10 +348,15 @@ instrucciones y 14 ramas) y tiene 8 instrucciones menos, porque Populares y la b
 `PopularMoviesFragment` añade 10 sin cubrir, que solo ejecutan los tests instrumentados. JaCoCo trunca: 15.773 / 23.901 =
 65,99 % se muestra como 65 %.
 
-Última medición (29-dic-2026, rama `fix/spanish-ui-texts`, 607 tests): **66 % de instrucciones** (8.128 de 23.943 sin
+Medición del 29-dic-2026 (rama `fix/spanish-ui-texts`, 607 tests): **66 % de instrucciones** (8.128 de 23.943 sin
 cubrir) y **48 % de ramas** (1.030 de 1.994 sin cubrir). Las 42 instrucciones nuevas están cubiertas, y desaparecen las 2
 ramas inalcanzables de la sinopsis en `MovieMapper` al cambiar `?.trim() ?:` por `orEmpty().trim().ifBlank { }`. JaCoCo
 trunca: 15.815 / 23.943 = 66,05 % se muestra como 66 %.
+
+Última medición (30-dic-2026, rama `test/pyramid-integration-persistence`, 629 tests): las mismas cifras, **66 % de
+instrucciones** (8.128 de 23.943 sin cubrir) y **48 % de ramas** (1.030 de 1.994 sin cubrir). Los 25 tests nuevos recorren código
+que los mocks ya ejecutaban y las clases que genera Room están excluidas: su aporte se demuestra con 33 mutaciones, todas
+detectadas. `refactor/unused-dao-methods` (604 tests) tampoco movió el reporte, porque los métodos que borró eran abstractos.
 
 Las mediciones de esta sección excluyen Apollo (`graphql`), los módulos de Hilt (`di`, `*_GeneratedInjector`) y
 `core/debug`, así que **no son comparables con mediciones previas a la línea base** (el denominador es otro).
@@ -339,6 +366,10 @@ CI (workflow de PR) ejecuta `jacocoTestReport` y publica el reporte como artefac
 
 Cómo leer el reporte:
 
+- **Mide siempre después de `.\gradlew clean`.** El 29-dic-2026, sin `clean`, el reporte dio 24.097 instrucciones y 2.044
+  ramas en vez de 23.943 y 1.994, con las mismas 267 clases. Toda la diferencia estaba en cuatro archivos Compose de Series
+  (`TvSeriesScreen`, `TvSeriesDetailsScreen`, `TvSeasonScreen` y `CastSection`), que la rama no tocaba: la compilación
+  incremental les había dado otro bytecode. El CI compila desde cero y da la cifra correcta.
 - **Por defecto solo incluye unit tests.** Si existe `app/build/outputs/code_coverage/**/coverage.ec`
   (lo genera `connectedDebugAndroidTest`), el reporte también suma lo que ejecutó esa corrida. Esa carpeta
   se sobrescribe en cada ejecución: el resultado depende de qué clases instrumentadas corrieron la última
@@ -433,17 +464,16 @@ Cómo leer el reporte:
 - **Detalle sin caché ni red:** queda un esqueleto vacío y el error solo aparece en un Toast. Se revisa en la rama de UI.
 - **`VideosRepositoryImpl` sin TTL:** la caché de videos nunca se refresca (se caracteriza con un test). Un TTL de
   30 minutos como el de Detalle es una decisión de producto; el campo `cachedAt` ya existe.
-- **Fallo al leer la caché:** en Populares, Detalle y Videos la lectura de Room está fuera del `try`, y ningún ViewModel
-  usa `catch` en el `Flow`: una excepción al leer no se convierte en `Resource.Error` y cerraría la app. Sin test; se decide
-  en la rama con Room real. Guardar ya no tiene este problema: pasa por `saveToCache`.
-- **Lista vacía en `VideosRepositoryImpl`:** si la API no devuelve videos se emite `Success` vacío (caracterizado con un
-  test). Como no se guarda ninguna fila, la caché sigue vacía y cada visita vuelve a consultar la red.
+- **Fallo al leer la caché:** ninguno de los cuatro repositorios protege la lectura de Room. En Populares, Detalle y Videos
+  está fuera del `try`; en Favoritos el `Flow` no lleva `catch`. La excepción llega al colector y no se intenta la red
+  (caracterizado con 6 tests, uno por lectura). Ningún ViewModel usa `catch`, así que la app se cerraría (sin verificar). Se
+  corrige en `fix/cache-read-failure`; falta decidir qué muestra Favoritos, que no tiene otra fuente. Guardar ya no tiene este
+  problema: pasa por `saveToCache`.
+- **Lista vacía en `VideosRepositoryImpl`:** si la API no devuelve videos se emite `Success` vacío. Como no se guarda
+  ninguna fila, la caché sigue vacía y cada visita vuelve a consultar la red (caracterizado con mocks y con Room real).
 - **`PagingConfig` de `MoviesByGenreRepositoryImpl`:** `asSnapshot` no distingue sus valores. Con
   `prefetchDistance = 6`, `pageSize = 1` o `enablePlaceholders = true` los tests siguen en verde; solo
   `prefetchDistance = 0` sin placeholders falla, porque Paging rechaza esa combinación.
-- **Room real:** `MovieDetailsDao` y `VideosDao` no tienen test, y los repositorios de esta rama solo se probaron
-  con DAOs simulados (`mockk`). La reactividad de `getAllFavorites` e `isFavorite` es del DAO, no del repositorio.
-  Va en una rama con Room real.
 - **Fuera de esta capa:** los Fragments y adapters XML (0 % en unit tests; los cubren los instrumentados).
 - **Indicador de carga de Populares:** sigue centrado, así que el teclado debería taparlo durante una búsqueda (sin comprobar).
   Se revisa en la rama de UI, junto con los insets.
