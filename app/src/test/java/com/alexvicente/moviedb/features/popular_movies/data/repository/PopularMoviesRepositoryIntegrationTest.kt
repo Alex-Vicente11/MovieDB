@@ -30,7 +30,7 @@ import kotlin.time.Duration.Companion.seconds
  * PopularMoviesRepositoryImplTest usa un ApolloCall simulado y responde lo que cada test supone;
  * aquí es Apollo quien convierte el HTTP y el JSON en data, errors o exception.
  *
- * Room sigue simulado: se prueba con la base real en la rama de persistencia.
+ * Room va simulado: con la base real se prueba en PopularMoviesRepositoryPersistenceTest.
  */
 class PopularMoviesRepositoryIntegrationTest {
 
