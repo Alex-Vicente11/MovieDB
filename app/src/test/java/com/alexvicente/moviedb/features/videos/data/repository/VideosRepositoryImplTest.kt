@@ -274,4 +274,22 @@ class VideosRepositoryImplTest {
 
         coVerify(exactly = 0) { dao.insertVideos(any()) }
     }
+
+    // Tests: falla la lectura de Room
+    // Caracterización: la lectura está fuera del try, así que la excepción llega al colector
+    // en lugar de convertirse en Resource.Error, y no se intenta la red.
+
+    @Test
+    fun whenReadingTheCacheFails_theExceptionReachesTheCollector() = runTest {
+        // Given
+        coEvery { dao.getVideosByMovieId(movieId) } throws IllegalStateException("base de datos ilegible")
+
+        // When / Then
+        repository.getMovieVideos(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
+
+        coVerify(exactly = 0) { api.getMovieVideos(any(), any()) }
+    }
 }

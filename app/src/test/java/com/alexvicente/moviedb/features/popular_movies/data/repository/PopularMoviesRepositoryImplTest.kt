@@ -19,6 +19,7 @@ import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
@@ -510,5 +511,36 @@ class PopularMoviesRepositoryImplTest {
             awaitSuccess { movies -> assertThat(movies).hasSize(3) }
             assertThat(awaitError()).isInstanceOf(CancellationException::class.java)
         }
+    }
+
+    // Tests: falla la lectura de Room
+    // Caracterización: las dos lecturas están fuera del try, así que la excepción llega al colector
+    // en lugar de convertirse en Resource.Error, y no se intenta la red.
+
+    @Test
+    fun whenReadingTheCachedMoviesFails_theExceptionReachesTheCollector() = runTest {
+        coEvery { mockDao.getPopularMovies() } returns
+                flow<List<MovieEntity>> { throw IllegalStateException("base de datos ilegible") }
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
+
+        coVerify(exactly = 0) { apolloClient.query(any<PopularMoviesQuery>()) }
+    }
+
+    @Test
+    fun whenReadingTheCacheTimeFails_theExceptionReachesTheCollectorAfterTheCache() = runTest {
+        setupValidCache(size = 3)
+        coEvery { mockDao.getLastCacheTime() } throws IllegalStateException("base de datos ilegible")
+
+        repository.getPopularMovies().test {
+            awaitLoading()
+            awaitSuccess { movies -> assertThat(movies).hasSize(3) }
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
+
+        coVerify(exactly = 0) { apolloClient.query(any<PopularMoviesQuery>()) }
     }
 }

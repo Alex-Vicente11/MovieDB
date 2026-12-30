@@ -337,4 +337,20 @@ class MovieDetailsRepositoryImplTest {
             awaitComplete()
         }
     }
+
+    // Tests: falla la lectura de Room
+    // Caracterización: la lectura está fuera del try y toDomainOrNull() solo atrapa JsonParseException, así que
+    // la excepción llega al colector en lugar de convertirse en Resource.Error, y no se intenta la red.
+
+    @Test
+    fun whenReadingTheCacheFails_theExceptionReachesTheCollector() = runTest {
+        coEvery { mockDao.getMovieDetails(movieId) } throws IllegalStateException("base de datos ilegible")
+
+        repository.getMovieDetails(movieId).test {
+            awaitLoading()
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
+
+        coVerify(exactly = 0) { api.getMovieDetails(any(), any()) }
+    }
 }
