@@ -252,6 +252,26 @@ class MovieDaoTest {
         assertThat(dao.getLastCacheTime()).isEqualTo(5_000L)
     }
 
+    // El trigger hace fallar el INSERT cuando el DELETE ya se ejecutó: sin @Transaction, la caché quedaría vacía.
+    // Se comprueba también el mensaje, para saber que el fallo es el del trigger y no otro.
+    @Test
+    fun whenReplacePopularMoviesFailsToInsert_thePreviousMoviesAreKept() = runTest {
+        // Given
+        dao.insertMovies(listOf(createEntity(id = 1, title = "Old Popular")))
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_insert BEFORE INSERT ON movies BEGIN SELECT RAISE(ABORT, 'disco lleno'); END"
+        )
+
+        // When
+        val result = runCatching {
+            dao.replacePopularMovies(listOf(createEntity(id = 2, title = "New Popular")))
+        }
+
+        // Then
+        assertThat(result.exceptionOrNull()).hasMessageThat().contains("disco lleno")
+        assertThat(dao.getPopularMovies().first().map { it.title }).containsExactly("Old Popular")
+    }
+
     @Test
     fun whenDeletePopularCalledOnEmptyDb_doesNotCrash() = runTest {
         // Verificamos que DELETE en tabla vacía no lanza exception
