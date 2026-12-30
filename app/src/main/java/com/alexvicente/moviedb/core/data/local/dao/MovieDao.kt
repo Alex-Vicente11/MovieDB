@@ -18,9 +18,6 @@ interface MovieDao {
     @Query("SELECT * FROM movies WHERE is_popular = 1 ORDER BY popularity DESC")
     fun getPopularMovies(): Flow<List<MovieEntity>>
 
-    @Query("SELECT * FROM movies WHERE title LIKE '%' || :query || '%'")
-    fun searchMovies(query: String): Flow<List<MovieEntity>>
-
     // Lectura puntual
     // suspend (sin Flow) para lecturas de un solo valor que no necesitan
     // ser reactivas - por ejemplo verificar si el caché expiró
@@ -38,11 +35,8 @@ interface MovieDao {
     @Query("DELETE FROM movies WHERE is_popular = 1")
     suspend fun deletePopularMovies()
 
-    @Query("DELETE FROM movies WHERE is_popular = 0")
-    suspend fun deleteSearchResults()
-
     // Borrar + insertar como una unidad: si la corrutina se cancela o falla entre
-// ambas, Room revierte y la caché de populares queda intacta.
+    // ambas, Room revierte y la caché de populares queda intacta.
     @Transaction
     suspend fun replacePopularMovies(movies: List<MovieEntity>) {
         deletePopularMovies()
