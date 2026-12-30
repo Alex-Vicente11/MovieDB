@@ -41,7 +41,7 @@ data class MovieEntity(
     Esto permite implementar TTL (Time To Live) para invalidar el caché.
      */
 
-    // true = viene de la lista de populares, false = viene de búsqueda
+    // true = viene de la lista de populares. Hoy solo se guardan populares: la búsqueda no usa Room
     @ColumnInfo(name = "is_popular")
     val isPopular: Boolean = false,
 
