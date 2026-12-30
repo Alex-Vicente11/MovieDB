@@ -16,6 +16,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
@@ -28,7 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * asi que un test falla si el repositorio llama al metodo o al id equivocado.
  *
  * La reactividad de Room (que el Flow vuelva a emitir al cambiar la tabla) es del DAO, no del
- * repositorio: se prueba con Room real en la rama 4b.
+ * repositorio: se prueba con Room real en FavoritesRepositoryPersistenceTest.
  */
 class FavoritesRepositoryImplTest {
 
@@ -242,5 +243,32 @@ class FavoritesRepositoryImplTest {
 
         // Then
         assertThat(outcome.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
+    }
+
+    // Falla la lectura de Room
+    // Caracterización: los Flow no llevan catch, así que la excepción llega al colector. Room es la única
+    // fuente de Favoritos: no hay red a la que recurrir.
+
+    @Test
+    fun whenReadingTheFavoritesFails_theExceptionReachesTheCollector() = runTest {
+        // Given
+        every { dao.getAllFavorites() } returns
+                flow<List<FavoriteEntity>> { throw IllegalStateException("base de datos ilegible") }
+
+        // When / Then
+        repository.getAllFavoritesRepo().test {
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
+    }
+
+    @Test
+    fun whenReadingIsFavoriteFails_theExceptionReachesTheCollector() = runTest {
+        // Given
+        every { dao.isFavorite(7) } returns flow<Boolean> { throw IllegalStateException("base de datos ilegible") }
+
+        // When / Then
+        repository.isFavoriteRepo(7).test {
+            assertThat(awaitError()).hasMessageThat().isEqualTo("base de datos ilegible")
+        }
     }
 }
